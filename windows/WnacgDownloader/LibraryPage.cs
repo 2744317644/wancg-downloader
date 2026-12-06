@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,11 +11,7 @@ namespace WnacgDownloader;
 /// <summary>The local collection: downloaded works, covers and reading progress.</summary>
 public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 {
-    private readonly StackPanel _recentHost = new()
-    {
-        Orientation = Orientation.Horizontal,
-        Spacing = 14,
-    };
+    private readonly ItemsRepeater _recentHost = new();
     private readonly StackPanel _listHost = new() { Spacing = 10 };
     private readonly StackPanel _filterCategories = new() { Spacing = 8 };
     private readonly TextBlock _count = Ui.Secondary("0 部作品", 12);
@@ -35,9 +32,14 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         PlaceholderText = "全部分类",
         HorizontalAlignment = HorizontalAlignment.Stretch,
     };
-    private readonly ComboBox _timeBox = new()
+    private readonly Segmented _timeBox = new()
     {
-        ItemsSource = new List<string> { "全部时间", "最近 7 天", "最近 30 天" },
+        Items =
+        {
+            new SegmentedItem { Content = "全部" },
+            new SegmentedItem { Content = "7 天" },
+            new SegmentedItem { Content = "30 天" },
+        },
         SelectedIndex = 0,
         HorizontalAlignment = HorizontalAlignment.Stretch,
     };
@@ -140,15 +142,17 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         stack.Children.Add(header);
 
         _recentHost.MinHeight = 10;
-        var scroller = new ScrollViewer
+        _recentHost.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _recentHost.Layout = new UniformGridLayout
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollMode = ScrollMode.Enabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollMode = ScrollMode.Disabled,
-            Content = _recentHost,
+            MinItemWidth = 148,
+            MinItemHeight = 270,
+            MinColumnSpacing = 14,
+            MinRowSpacing = 14,
+            ItemsJustification = UniformGridLayoutItemsJustification.Start,
         };
-        _recentCard.Child = scroller;
+        _recentHost.ItemTemplate = new RecentCardFactory(BuildRecentCard);
+        _recentCard.Child = _recentHost;
         _recentCard.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _recentCard.BorderThickness = new Thickness(0);
         stack.Children.Add(_recentCard);
@@ -370,7 +374,6 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
     private void BuildRecent()
     {
-        _recentHost.Children.Clear();
         var recent = _all
             .Where(x => x.HasImages || x.HasPdf)
             .OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue)
@@ -379,10 +382,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             .ToList();
         _recentTitle.Text = recent.Any(x => x.LastReadAt != null) ? "最近阅读" : "最近添加";
         _recentCard.Visibility = recent.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var item in recent)
-        {
-            _recentHost.Children.Add(BuildRecentCard(item));
-        }
+        _recentHost.ItemsSource = recent;
     }
 
     private FrameworkElement BuildRecentCard(LibraryItem item)
@@ -505,7 +505,20 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
                 return;
             }
 
-            await ApplyCoverAsync(key, path);
+            // The recent row and the full list can be rebuilt while the cover
+            // is being prepared; keep applying to newly registered images.
+            while (_coverTargets.TryGetValue(key, out var targets) && targets.Count > 0)
+            {
+                var targetCount = targets.Count;
+                await ApplyCoverAsync(key, path);
+                if (
+                    !_coverTargets.TryGetValue(key, out targets)
+                    || targets.Count <= targetCount
+                )
+                {
+                    break;
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -527,16 +540,17 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         var bytes = await File.ReadAllBytesAsync(path);
         await Ui.OnUIAsync(async () =>
         {
-            foreach (var image in targets)
+            foreach (var image in targets.ToArray())
             {
                 try
                 {
                     image.Source = await Ui.CreateBitmapAsync(bytes, 320);
                     image.Opacity = 1;
                 }
-                catch
+                catch (Exception ex)
                 {
                     // One broken cover should not stop the rest.
+                    AppDiagnostics.Exception("library-cover-decode", ex);
                 }
             }
         });
@@ -699,6 +713,29 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         catch
         {
             // The file association is owned by the user's system.
+        }
+    }
+
+    private sealed class RecentCardFactory : IElementFactory
+    {
+        private readonly Func<LibraryItem, FrameworkElement> _build;
+
+        public RecentCardFactory(Func<LibraryItem, FrameworkElement> build)
+        {
+            _build = build;
+        }
+
+        public UIElement GetElement(ElementFactoryGetArgs args)
+        {
+            return _build((LibraryItem)args.Data);
+        }
+
+        public void RecycleElement(ElementFactoryRecycleArgs args)
+        {
+            if (args.Element is Button button)
+            {
+                button.Content = null;
+            }
         }
     }
 }

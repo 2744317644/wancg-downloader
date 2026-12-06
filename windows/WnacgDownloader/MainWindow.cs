@@ -11,7 +11,7 @@ namespace WnacgDownloader;
 public sealed class MainWindow : Window
 {
     private readonly Grid _pageHost = new();
-    private readonly TextBox _searchBox = Ui.Input("搜索作品、文件夹…");
+    private readonly AutoSuggestBox _searchBox = new();
     private readonly Button _addButton = Ui.AccentButton("＋ 添加下载");
     private readonly Grid _topBar = new();
     private readonly StackPanel _railItems = new() { Spacing = 6 };
@@ -260,39 +260,18 @@ public sealed class MainWindow : Window
         _topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var searchShell = new Border
-        {
-            Background = Ui.InputBackgroundBrush,
-            BorderBrush = Ui.InputBorderBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Height = 42,
-            Padding = new Thickness(12, 0, 12, 0),
-        };
-        var searchGrid = new Grid { ColumnSpacing = 8 };
-        searchGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        searchGrid.ColumnDefinitions.Add(
-            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
-        );
-        var searchIcon = new FontIcon
-        {
-            Glyph = "\uE721",
-            FontSize = 15,
-            Foreground = Ui.TextSecondaryBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        _searchBox.Background = new SolidColorBrush(Colors.Transparent);
-        _searchBox.BorderThickness = new Thickness(0);
-        _searchBox.MinHeight = 38;
-        _searchBox.Padding = new Thickness(2, 0, 0, 0);
+        _searchBox.PlaceholderText = "搜索作品、文件夹…";
+        _searchBox.QueryIcon = new SymbolIcon(Symbol.Find);
+        _searchBox.MinHeight = 42;
+        _searchBox.Height = 42;
         _searchBox.FontSize = 13;
-        Grid.SetColumn(searchIcon, 0);
-        Grid.SetColumn(_searchBox, 1);
-        searchGrid.Children.Add(searchIcon);
-        searchGrid.Children.Add(_searchBox);
-        searchShell.Child = searchGrid;
-        Grid.SetColumn(searchShell, 0);
-        _topBar.Children.Add(searchShell);
+        _searchBox.Background = Ui.InputBackgroundBrush;
+        _searchBox.BorderBrush = Ui.InputBorderBrush;
+        _searchBox.BorderThickness = new Thickness(1);
+        _searchBox.CornerRadius = new CornerRadius(12);
+        _searchBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Grid.SetColumn(_searchBox, 0);
+        _topBar.Children.Add(_searchBox);
 
         _addButton.Height = 40;
         _addButton.MinHeight = 40;

@@ -11,7 +11,7 @@ namespace WnacgDownloader.Core;
 /// </summary>
 public static class CoverCache
 {
-    private const int PdfScanBytes = 4 * 1024 * 1024;
+    private const int PdfScanBytes = 16 * 1024 * 1024;
     private const int MaxCoverBytes = 32 * 1024 * 1024;
     private const string CacheFolderName = "covers";
 
@@ -86,7 +86,7 @@ public static class CoverCache
 
     private static string CacheKey(LibraryItem item)
     {
-        var input = $"{item.StateKey}|{item.Modified.Ticks}|{item.Bytes}";
+        var input = $"v2|{item.StateKey}|{item.Modified.Ticks}|{item.Bytes}";
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(hash)[..24].ToLowerInvariant();
     }
@@ -144,9 +144,10 @@ public static class CoverCache
             if (streamStart < 0) return null;
             var jpegStart = IndexOf(buffer, new byte[] { 0xFF, 0xD8, 0xFF }, streamStart);
             if (jpegStart < 0) return null;
-            var jpegEnd = IndexOf(buffer, new byte[] { 0xFF, 0xD9 }, jpegStart + 3);
+            // Exif/APP1 payloads can contain a false 0xFFD9 marker; only look for
+            // the real EOI after the SOS marker.
+            var jpegEnd = FindJpegEnd(buffer, jpegStart);
             if (jpegEnd < 0) return null;
-            jpegEnd += 2;
             var size = jpegEnd - jpegStart;
             if (size <= 0 || size > MaxCoverBytes) return null;
             var cover = new byte[size];
@@ -174,7 +175,7 @@ public static class CoverCache
                 .Where(e =>
                 {
                     var extension = Path.GetExtension(e.FullName).ToLowerInvariant();
-                    return extension is ".jpg" or ".jpeg" or ".png";
+                    return extension is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".bmp";
                 })
                 .Where(e => e.Length > 0 && e.Length <= MaxCoverBytes)
                 .OrderBy(e => e.FullName, StringComparer.OrdinalIgnoreCase)
@@ -206,7 +207,93 @@ public static class CoverCache
             return ".png";
         }
 
+        if (bytes.Length >= 12 &&
+            bytes[0] == (byte)'R' && bytes[1] == (byte)'I' &&
+            bytes[2] == (byte)'F' && bytes[3] == (byte)'F' &&
+            bytes[8] == (byte)'W' && bytes[9] == (byte)'E' &&
+            bytes[10] == (byte)'B' && bytes[11] == (byte)'P')
+        {
+            return ".webp";
+        }
+
+        if (bytes.Length >= 3 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F')
+        {
+            return ".gif";
+        }
+
+        if (bytes.Length >= 2 && bytes[0] == (byte)'B' && bytes[1] == (byte)'M')
+        {
+            return ".bmp";
+        }
+
         return ".img";
+    }
+
+    private static int FindJpegEnd(byte[] buffer, int jpegStart)
+    {
+        var index = jpegStart + 2;
+        while (index + 1 < buffer.Length)
+        {
+            if (buffer[index] != 0xFF)
+            {
+                index++;
+                continue;
+            }
+
+            var marker = buffer[index + 1];
+            if (marker == 0xFF)
+            {
+                index++;
+                continue;
+            }
+
+            if (marker == 0xD8)
+            {
+                index += 2;
+                continue;
+            }
+
+            if (marker == 0xD9)
+            {
+                return index + 2;
+            }
+
+            if (marker == 0xDA)
+            {
+                // Entropy-coded data starts after the SOS header. Unstuffed
+                // 0xFFD9 cannot occur there, so the first one is the real EOI.
+                for (var scan = index + 2; scan + 1 < buffer.Length; scan++)
+                {
+                    if (buffer[scan] == 0xFF && buffer[scan + 1] == 0xD9)
+                    {
+                        return scan + 2;
+                    }
+                }
+
+                return -1;
+            }
+
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7))
+            {
+                index += 2;
+                continue;
+            }
+
+            if (index + 3 >= buffer.Length)
+            {
+                return -1;
+            }
+
+            var segmentLength = (buffer[index + 2] << 8) | buffer[index + 3];
+            if (segmentLength < 2)
+            {
+                return -1;
+            }
+
+            index += 2 + segmentLength;
+        }
+
+        return -1;
     }
 
     private static int IndexOf(byte[] haystack, byte[] needle, int start)
