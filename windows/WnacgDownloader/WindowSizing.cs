@@ -11,9 +11,11 @@ namespace WnacgDownloader;
 internal static class WindowSizing
 {
     private const int WmGetMinMaxInfo = 0x0024;
+    private const int WmWindowPosChanging = 0x0046;
+    private const uint SwpNoSize = 0x0001;
     private const uint SubclassId = 1;
-    private const int MinWidth = 1100;
-    private const int MinHeight = 700;
+    private const int MinWidthDips = 1100;
+    private const int MinHeightDips = 700;
 
     private delegate IntPtr SubclassProc(
         IntPtr hWnd,
@@ -40,6 +42,21 @@ internal static class WindowSizing
         public Point MinTrackSize;
         public Point MaxTrackSize;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPos
+    {
+        public IntPtr Hwnd;
+        public IntPtr HwndInsertAfter;
+        public int X;
+        public int Y;
+        public int Cx;
+        public int Cy;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     [DllImport("comctl32.dll", SetLastError = true)]
     private static extern bool SetWindowSubclass(
@@ -70,6 +87,21 @@ internal static class WindowSizing
         SetWindowSubclass(hwnd, _proc, (UIntPtr)SubclassId, UIntPtr.Zero);
     }
 
+    private static int MinWidth(IntPtr hwnd) => ScaleForDpi(hwnd, MinWidthDips);
+
+    private static int MinHeight(IntPtr hwnd) => ScaleForDpi(hwnd, MinHeightDips);
+
+    private static int ScaleForDpi(IntPtr hwnd, int dips)
+    {
+        var dpi = GetDpiForWindow(hwnd);
+        if (dpi == 0)
+        {
+            dpi = 96;
+        }
+
+        return (int)Math.Ceiling(dips * dpi / 96.0);
+    }
+
     private static IntPtr WndProc(
         IntPtr hWnd,
         uint msg,
@@ -82,9 +114,32 @@ internal static class WindowSizing
         if (msg == WmGetMinMaxInfo)
         {
             var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
-            info.MinTrackSize.X = Math.Max(info.MinTrackSize.X, MinWidth);
-            info.MinTrackSize.Y = Math.Max(info.MinTrackSize.Y, MinHeight);
+            info.MinTrackSize.X = Math.Max(info.MinTrackSize.X, MinWidth(hWnd));
+            info.MinTrackSize.Y = Math.Max(info.MinTrackSize.Y, MinHeight(hWnd));
             Marshal.StructureToPtr(info, lParam, false);
+        }
+        else if (msg == WmWindowPosChanging)
+        {
+            // WM_GETMINMAXINFO only constrains interactive sizing. Clamp every
+            // programmatic/snap resize too, otherwise the window can end up
+            // smaller than the layout can support at non-100% display scaling.
+            var pos = Marshal.PtrToStructure<WindowPos>(lParam);
+            if ((pos.Flags & SwpNoSize) == 0 && pos.Cx > 0 && pos.Cy > 0)
+            {
+                var minWidth = MinWidth(hWnd);
+                var minHeight = MinHeight(hWnd);
+                if (pos.Cx < minWidth)
+                {
+                    pos.Cx = minWidth;
+                }
+
+                if (pos.Cy < minHeight)
+                {
+                    pos.Cy = minHeight;
+                }
+
+                Marshal.StructureToPtr(pos, lParam, false);
+            }
         }
 
         return DefSubclassProc(hWnd, msg, wParam, lParam);

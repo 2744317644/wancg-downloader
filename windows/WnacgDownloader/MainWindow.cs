@@ -384,10 +384,9 @@ public sealed class MainWindow : Window
     {
         _returnTag = null;
         _currentTag = tag;
-        var page = GetOrCreatePage(tag);
-        _pageHost.Children.Clear();
-        _pageHost.Children.Add(page);
 
+        // Update the chrome before swapping the page, otherwise the previous
+        // page's top bar can stay composited over the new page for a frame.
         var showSearch = tag is "library" or "reading" or "bookmarks";
         _topBar.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
         _searchBox.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
@@ -398,6 +397,12 @@ public sealed class MainWindow : Window
             "bookmarks" => "搜索收藏…",
             _ => "搜索作品、文件夹…",
         };
+
+        var page = GetOrCreatePage(tag);
+        _pageHost.Children.Clear();
+        _pageHost.Children.Add(page);
+        page.UpdateLayout();
+        ResetScroll(page);
 
         foreach (var entry in _rail)
         {
@@ -453,19 +458,35 @@ public sealed class MainWindow : Window
     public void ShowPreview(AlbumPreview album)
     {
         _returnTag = _currentTag;
+        _topBar.Visibility = Visibility.Collapsed;
         var reader = new PreviewPage(album, () => NavigateTo(_returnTag ?? "library"));
         _pageHost.Children.Clear();
         _pageHost.Children.Add(reader);
-        _topBar.Visibility = Visibility.Collapsed;
     }
 
     public void OpenReader(LibraryItem item)
     {
         _returnTag = _currentTag;
+        _topBar.Visibility = Visibility.Collapsed;
         var reader = new ReaderPage(item, () => NavigateTo(_returnTag ?? "library"));
         _pageHost.Children.Clear();
         _pageHost.Children.Add(reader);
-        _topBar.Visibility = Visibility.Collapsed;
+    }
+
+    private static void ResetScroll(DependencyObject root)
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer scroll)
+            {
+                scroll.ChangeView(null, 0, null, true);
+                return;
+            }
+
+            ResetScroll(child);
+        }
     }
 
     public void RefreshLibrary()
