@@ -8,68 +8,104 @@ namespace WnacgDownloader;
 
 public sealed class DownloadPage : Page
 {
-    private readonly TextBox _urlBox = new()
-    {
-        PlaceholderText = "https://www.wnacg.com/photos-index-aid-383877.html",
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-    };
+    private readonly TextBox _urlBox = Ui.Input(
+        "https://www.wnacg.com/photos-index-aid-383877.html"
+    );
 
     private readonly Button _parseButton = Ui.AccentButton("解析作品");
     private readonly InfoBar _info = Ui.Info();
-    private readonly StackPanel _previewHost = new() { Spacing = 14 };
-    private readonly StackPanel _queueHost = new() { Spacing = 8 };
+    private readonly StackPanel _previewHost = new() { Spacing = 16 };
+    private readonly StackPanel _queueHost = new() { Spacing = 10 };
+    private readonly TextBlock _queueCount = Ui.Secondary("0 个任务", 12);
+    private readonly Border _queueEmpty = Ui.EmptyState(
+        "\uE896",
+        "下载队列是空的",
+        "解析作品后点击「下载到本地」，任务会在这里显示实时进度。"
+    );
+
     private AlbumPreview? _preview;
 
     public DownloadPage()
     {
         NavigationCacheMode = NavigationCacheMode.Required;
-        var scroll = new ScrollViewer
+
+        var page = new Grid
         {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(24),
+            MaxWidth = Ui.PageMaxWidth,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(Ui.PagePadding, 24, Ui.PagePadding, 48),
         };
         var stack = new StackPanel
         {
-            Spacing = 14,
+            Spacing = 20,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        stack.Children.Add(Ui.Heading("下载"));
         stack.Children.Add(
-            Ui.Secondary(
-                "粘贴 wnacg 作品链接，解析后可以预览或下载。下载目录、系统代理 / DoH 直连和代理端口都在「设置」里修改。"
+            Ui.PageHeader(
+                "\uE896",
+                "下载作品",
+                "粘贴 wnacg 作品链接，解析后可以预览或下载。",
+                Ui.Pill("WINDOWS 桌面版", accent: true)
             )
         );
         stack.Children.Add(BuildInputCard());
         stack.Children.Add(_info);
         stack.Children.Add(_previewHost);
 
-        var queueHeader = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            Margin = new Thickness(0, 8, 0, 0),
-        };
-        queueHeader.Children.Add(Ui.Text("下载队列", 18, bold: true));
-        stack.Children.Add(queueHeader);
-        stack.Children.Add(_queueHost);
+        var queueSection = new StackPanel { Spacing = 12 };
+        queueSection.Children.Add(
+            Ui.SectionHeader(
+                "下载队列",
+                "任务会显示实时进度和保存位置。",
+                _queueCount
+            )
+        );
+        queueSection.Children.Add(_queueEmpty);
+        queueSection.Children.Add(_queueHost);
+        stack.Children.Add(queueSection);
 
-        scroll.Content = stack;
+        page.Children.Add(stack);
+        var scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = Ui.PageBackground,
+            Content = page,
+        };
         Content = scroll;
     }
 
     private FrameworkElement BuildInputCard()
     {
-        var stack = new StackPanel { Spacing = 10 };
-        stack.Children.Add(Ui.Text("作品链接", 14, bold: true));
+        var stack = new StackPanel { Spacing = 12 };
+
+        var heading = new Grid { ColumnSpacing = 12 };
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heading.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        var badge = Ui.IconBadge("\uE71B", 38, 17);
+        Grid.SetColumn(badge, 0);
+        heading.Children.Add(badge);
+
+        var headingText = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        headingText.Children.Add(Ui.Text("作品链接", 16, bold: true));
+        headingText.Children.Add(
+            Ui.Secondary("支持作品页、阅读页，也可以直接粘贴 aid 数字。", 12)
+        );
+        Grid.SetColumn(headingText, 1);
+        heading.Children.Add(headingText);
+        stack.Children.Add(heading);
 
         var row = new Grid { ColumnSpacing = 8 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var paste = new Button { Content = "粘贴" };
+        var paste = Ui.SecondaryButton("粘贴");
         paste.Click += async (_, _) =>
         {
             try
@@ -97,12 +133,20 @@ public sealed class DownloadPage : Page
         row.Children.Add(_urlBox);
         row.Children.Add(paste);
         row.Children.Add(_parseButton);
-
         stack.Children.Add(row);
-        stack.Children.Add(
-            Ui.Secondary("支持作品页、阅读页链接，也可以直接粘贴 aid 数字（例如 383877）。")
-        );
-        return Ui.Card(stack);
+
+        var hints = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+        hints.Children.Add(Ui.Pill("作品页"));
+        hints.Children.Add(Ui.Pill("阅读页"));
+        hints.Children.Add(Ui.Pill("aid 数字"));
+        stack.Children.Add(hints);
+
+        return Ui.Card(stack, 22, elevated: true);
     }
 
     private async Task ParseAsync()
@@ -123,11 +167,7 @@ public sealed class DownloadPage : Page
             var preview = await AppServices.Instance.Client.GetPreviewAsync(input);
             _preview = preview;
             _previewHost.Children.Add(BuildPreviewCard(preview));
-            Ui.ShowInfo(
-                _info,
-                $"解析成功：{preview.Title}",
-                InfoBarSeverity.Success
-            );
+            Ui.ShowInfo(_info, $"解析成功：{preview.Title}", InfoBarSeverity.Success);
         }
         catch (Exception ex)
         {
@@ -141,28 +181,25 @@ public sealed class DownloadPage : Page
 
     private FrameworkElement BuildPreviewCard(AlbumPreview preview)
     {
-        var grid = new Grid { ColumnSpacing = 16 };
+        var grid = new Grid { ColumnSpacing = 20 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
 
-        var coverImage = new Image
-        {
-            Width = 140,
-            Height = 187,
-            Stretch = Stretch.UniformToFill,
-        };
+        var coverImage = new Image { Stretch = Stretch.UniformToFill };
         var coverBorder = new Border
         {
-            Width = 140,
-            Height = 187,
-            CornerRadius = new CornerRadius(10),
-            Background = Ui.GetBrush("ControlFillColorSecondaryBrush"),
+            Width = 132,
+            Height = 176,
+            CornerRadius = new CornerRadius(14),
+            Background = Ui.AccentSoftBrush,
             Child = coverImage,
         };
         _ = LoadImageAsync(coverImage, preview.CoverUrl, preview.PageUrl);
 
         var right = new StackPanel { Spacing = 8 };
-        right.Children.Add(Ui.Text(preview.Title, 20, bold: true));
+        right.Children.Add(TextBlockTruncated(preview.Title, 24));
         if (!string.IsNullOrWhiteSpace(preview.MetaLine))
         {
             right.Children.Add(Ui.Secondary(preview.MetaLine, 13));
@@ -170,16 +207,27 @@ public sealed class DownloadPage : Page
 
         if (preview.Tags.Count > 0)
         {
-            right.Children.Add(Ui.Secondary(string.Join("  ", preview.Tags.Take(12)), 12));
+            var tags = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Margin = new Thickness(0, 2, 0, 0),
+            };
+            foreach (var tag in preview.Tags.Take(6))
+            {
+                tags.Children.Add(Ui.Pill(tag));
+            }
+
+            right.Children.Add(tags);
         }
 
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            Margin = new Thickness(0, 6, 0, 0),
+            Margin = new Thickness(0, 8, 0, 0),
         };
-        var previewButton = new Button { Content = "预览漫画" };
+        var previewButton = Ui.SecondaryButton("预览漫画");
         previewButton.Click += (_, _) =>
             ((MainWindow)App.MainWindow!).ShowPreview(preview);
         var downloadButton = Ui.AccentButton("下载到本地");
@@ -192,7 +240,15 @@ public sealed class DownloadPage : Page
         Grid.SetColumn(right, 1);
         grid.Children.Add(coverBorder);
         grid.Children.Add(right);
-        return Ui.Card(grid);
+        return Ui.Card(grid, 20, elevated: true);
+    }
+
+    private static TextBlock TextBlockTruncated(string text, double size)
+    {
+        var block = Ui.Text(text, size, bold: true);
+        block.TextTrimming = TextTrimming.CharacterEllipsis;
+        block.MaxLines = 2;
+        return block;
     }
 
     private async Task LoadImageAsync(Image image, string? url, string referer)
@@ -217,6 +273,8 @@ public sealed class DownloadPage : Page
     {
         var row = new QueueRow(preview.Title, preview.PageUrl);
         _queueHost.Children.Insert(0, row.Root);
+        _queueEmpty.Visibility = Visibility.Collapsed;
+        UpdateQueueCount();
         var cts = new CancellationTokenSource();
         row.CancelRequested += () =>
         {
@@ -231,6 +289,13 @@ public sealed class DownloadPage : Page
         };
 
         _ = RunDownloadAsync(preview, row, cts);
+    }
+
+    private void UpdateQueueCount()
+    {
+        var count = _queueHost.Children.Count;
+        _queueCount.Text = count == 0 ? "暂无任务" : $"{count} 个任务";
+        _queueEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task RunDownloadAsync(
@@ -285,6 +350,7 @@ public sealed class DownloadPage : Page
         {
             PowerKeepAwake.Release();
             cts.Dispose();
+            UpdateQueueCount();
         }
     }
 }

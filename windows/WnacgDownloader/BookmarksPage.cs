@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
 using WnacgDownloader.Core;
@@ -11,27 +12,41 @@ public sealed class BookmarksPage : Page
     private readonly ListView _list = new()
     {
         SelectionMode = ListViewSelectionMode.Multiple,
-        Height = 220,
         HorizontalAlignment = HorizontalAlignment.Stretch,
+        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+        BorderThickness = new Thickness(0),
+        Padding = new Thickness(0),
     };
+    private readonly Grid _listHost = new();
 
-    private readonly StackPanel _queueHost = new() { Spacing = 8 };
+    private readonly StackPanel _queueHost = new() { Spacing = 10 };
+    private readonly TextBlock _queueCount = Ui.Secondary("暂无任务", 12);
+    private readonly Border _queueEmpty = Ui.EmptyState(
+        "\uE896",
+        "还没有批量任务",
+        "选择作品后点击「下载选中」或「下载全部」。"
+    );
 
-    private readonly TextBox _pasteBox = new()
-    {
-        AcceptsReturn = true,
-        TextWrapping = TextWrapping.Wrap,
-        Height = 84,
-        PlaceholderText = "也可以直接粘贴多个作品链接，每行一个",
-    };
-
+    private readonly TextBox _pasteBox = Ui.Input("每行一个作品链接");
     private readonly InfoBar _info = Ui.Info();
     private readonly TextBlock _status = Ui.Secondary("尚未导入书签。", 12);
-    private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 100 };
+    private readonly TextBlock _listCount = Ui.Secondary("0 个作品", 12);
+    private readonly ProgressBar _progress = new()
+    {
+        Minimum = 0,
+        Maximum = 100,
+        Height = 4,
+        Margin = new Thickness(0, 4, 0, 0),
+    };
     private readonly Button _downloadSelected = Ui.AccentButton("下载选中");
-    private readonly Button _downloadAll = new() { Content = "下载全部" };
-    private readonly Button _selectAll = new() { Content = "全选" };
-    private readonly Button _cancel = new() { Content = "停止", IsEnabled = false };
+    private readonly Button _downloadAll = Ui.SecondaryButton("下载全部");
+    private readonly Button _selectAll = Ui.SecondaryButton("全选");
+    private readonly Button _cancel = Ui.SecondaryButton("停止");
+    private readonly Border _listEmpty = Ui.EmptyState(
+        "\uE8A4",
+        "还没有书签",
+        "导入浏览器导出的 HTML，或展开下方粘贴链接。"
+    );
 
     private List<BookmarkItem> _items = new();
     private Dictionary<string, BookmarkItem> _displayMap = new();
@@ -40,45 +55,28 @@ public sealed class BookmarksPage : Page
     public BookmarksPage()
     {
         NavigationCacheMode = NavigationCacheMode.Required;
-        var scroll = new ScrollViewer
+
+        var page = new Grid
         {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(24),
+            MaxWidth = Ui.PageMaxWidth,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(Ui.PagePadding, 24, Ui.PagePadding, 48),
         };
         var stack = new StackPanel
         {
-            Spacing = 14,
+            Spacing = 20,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        stack.Children.Add(Ui.Heading("书签下载"));
         stack.Children.Add(
-            Ui.Secondary(
-                "导入浏览器导出的书签 HTML（Chrome / Edge / Firefox），或直接粘贴链接列表；勾选后可以批量下载。"
+            Ui.PageHeader(
+                "\uE8A4",
+                "书签下载",
+                "导入浏览器书签，或粘贴一批作品链接，然后批量下载。",
+                Ui.Pill("批量模式", accent: true)
             )
         );
-
-        var importRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-        };
-        var importFile = Ui.AccentButton("导入书签文件");
-        importFile.Click += async (_, _) => await ImportFileAsync();
-        _selectAll.Click += (_, _) => ToggleSelectAll();
-        var clear = new Button { Content = "清空" };
-        clear.Click += (_, _) => ApplyItems(new List<BookmarkItem>());
-        importRow.Children.Add(importFile);
-        importRow.Children.Add(_selectAll);
-        importRow.Children.Add(clear);
-        stack.Children.Add(Ui.Card(importRow));
-
-        // Keep the list and selection state above the secondary paste tools so
-        // imported bookmarks are visible without scrolling past the whole page.
-        stack.Children.Add(_status);
-        stack.Children.Add(_list);
-        _list.SelectionChanged += (_, _) => UpdateSelectionStatus();
+        stack.Children.Add(BuildImportCard());
+        stack.Children.Add(BuildListCard());
 
         var actionRow = new StackPanel
         {
@@ -87,6 +85,7 @@ public sealed class BookmarksPage : Page
         };
         _downloadSelected.Click += async (_, _) => await DownloadSelectedAsync();
         _downloadAll.Click += async (_, _) => await DownloadAllAsync();
+        _cancel.IsEnabled = false;
         _cancel.Click += (_, _) =>
         {
             try
@@ -101,39 +100,132 @@ public sealed class BookmarksPage : Page
         actionRow.Children.Add(_downloadSelected);
         actionRow.Children.Add(_downloadAll);
         actionRow.Children.Add(_cancel);
-        stack.Children.Add(actionRow);
 
-        stack.Children.Add(Ui.Text("下载队列", 18, bold: true));
-        stack.Children.Add(
+        var actionCard = new StackPanel { Spacing = 10 };
+        actionCard.Children.Add(actionRow);
+        actionCard.Children.Add(_progress);
+        stack.Children.Add(Ui.Card(actionCard, 16));
+
+        var queueSection = new StackPanel { Spacing = 12 };
+        queueSection.Children.Add(
+            Ui.SectionHeader("下载队列", "批量任务会按顺序下载。", _queueCount)
+        );
+        queueSection.Children.Add(_queueEmpty);
+        queueSection.Children.Add(
             new ScrollViewer
             {
                 Content = _queueHost,
-                MaxHeight = 220,
+                MaxHeight = 260,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             }
         );
-        stack.Children.Add(_progress);
+        stack.Children.Add(queueSection);
         stack.Children.Add(_info);
+        stack.Children.Add(BuildPasteExpander());
 
-        var pasteCard = new StackPanel { Spacing = 8 };
+        page.Children.Add(stack);
+        Content = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = Ui.PageBackground,
+            Content = page,
+        };
+
+        _list.SelectionChanged += (_, _) => UpdateSelectionStatus();
+        UpdateButtons();
+        UpdateCounts();
+    }
+
+    private FrameworkElement BuildImportCard()
+    {
+        var stack = new StackPanel { Spacing = 12 };
+        var heading = new Grid { ColumnSpacing = 12 };
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heading.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        var badge = Ui.IconBadge("\uE8B5", 38, 17);
+        Grid.SetColumn(badge, 0);
+        heading.Children.Add(badge);
+        var headingText = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        headingText.Children.Add(Ui.Text("导入书签", 16, bold: true));
+        headingText.Children.Add(
+            Ui.Secondary("支持 Chrome / Edge / Firefox 导出的 HTML，也会自动去重。", 12)
+        );
+        Grid.SetColumn(headingText, 1);
+        heading.Children.Add(headingText);
+        stack.Children.Add(heading);
+
+        var importRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+        };
+        var importFile = Ui.AccentButton("导入书签文件");
+        importFile.Click += async (_, _) => await ImportFileAsync();
+        _selectAll.Click += (_, _) => ToggleSelectAll();
+        var clear = Ui.SecondaryButton("清空");
+        clear.Click += (_, _) => ApplyItems(new List<BookmarkItem>());
+        importRow.Children.Add(importFile);
+        importRow.Children.Add(_selectAll);
+        importRow.Children.Add(clear);
+        stack.Children.Add(importRow);
+
+        return Ui.Card(stack, 22, elevated: true);
+    }
+
+    private FrameworkElement BuildListCard()
+    {
+        var stack = new StackPanel { Spacing = 10 };
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var headerText = new StackPanel { Spacing = 2 };
+        headerText.Children.Add(Ui.Text("书签列表", 17, bold: true));
+        headerText.Children.Add(_status);
+        Grid.SetColumn(headerText, 0);
+        header.Children.Add(headerText);
+        _listCount.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_listCount, 1);
+        header.Children.Add(_listCount);
+        stack.Children.Add(header);
+
+        _listHost.Height = 168;
+        _listHost.Children.Add(_list);
+        _listEmpty.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _listEmpty.VerticalAlignment = VerticalAlignment.Center;
+        _listHost.Children.Add(_listEmpty);
+        stack.Children.Add(_listHost);
+
+        return Ui.Card(stack, 18);
+    }
+
+    private FrameworkElement BuildPasteExpander()
+    {
+        _pasteBox.AcceptsReturn = true;
+        _pasteBox.TextWrapping = TextWrapping.Wrap;
+        _pasteBox.Height = 92;
+        _pasteBox.VerticalContentAlignment = VerticalAlignment.Top;
+
+        var pasteCard = new StackPanel { Spacing = 10 };
         pasteCard.Children.Add(_pasteBox);
-        var addPasted = new Button { Content = "添加到列表" };
+        var addPasted = Ui.SecondaryButton("添加到列表");
+        addPasted.HorizontalAlignment = HorizontalAlignment.Left;
         addPasted.Click += (_, _) => AddPastedLinks();
         pasteCard.Children.Add(addPasted);
-        stack.Children.Add(
-            new Expander
-            {
-                Header = "粘贴链接（可选）",
-                IsExpanded = false,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Content = Ui.Card(pasteCard),
-            }
-        );
 
-        scroll.Content = stack;
-        Content = scroll;
-        UpdateButtons();
+        return new Expander
+        {
+            Header = "粘贴链接（可选）",
+            IsExpanded = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = Ui.Card(pasteCard, 16),
+        };
     }
 
     private async Task ImportFileAsync()
@@ -226,6 +318,24 @@ public sealed class BookmarksPage : Page
         _selectAll.Content = "全选";
         UpdateSelectionStatus();
         UpdateButtons();
+        UpdateCounts();
+    }
+
+    private void UpdateCounts()
+    {
+        _listCount.Text = _items.Count == 0 ? "0 个作品" : $"{_items.Count} 个作品";
+        _listEmpty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Let a short bookmark list keep its compact card instead of leaving a
+        // large blank area; long lists scroll inside the same card.
+        _listHost.Height = _items.Count == 0
+            ? 168
+            : Math.Clamp(_items.Count * 44 + 12, 100, 340);
+        _queueCount.Text = _queueHost.Children.Count == 0
+            ? "暂无任务"
+            : $"{_queueHost.Children.Count} 个任务";
+        _queueEmpty.Visibility = _queueHost.Children.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -265,7 +375,7 @@ public sealed class BookmarksPage : Page
         var selected = _list.SelectedItems.Count;
         _status.Text =
             selected > 0
-                ? $"共 {_items.Count} 个作品，已选 {selected} 个；可直接点「下载选中」或「下载全部」。"
+                ? $"共 {_items.Count} 个作品，已选 {selected} 个。"
                 : $"共 {_items.Count} 个作品，勾选后下载，或直接点「下载全部」。";
         _selectAll.Content = selected == _items.Count ? "取消全选" : "全选";
     }
@@ -323,6 +433,7 @@ public sealed class BookmarksPage : Page
         _progress.IsIndeterminate = false;
         _progress.Value = 0;
         _queueHost.Children.Clear();
+        UpdateCounts();
         var succeeded = 0;
         var failed = 0;
         PowerKeepAwake.Acquire();
@@ -351,6 +462,7 @@ public sealed class BookmarksPage : Page
                     _queueHost.Children.RemoveAt(_queueHost.Children.Count - 1);
                 }
 
+                UpdateCounts();
                 _status.Text = $"[{i + 1}/{items.Count}] 正在解析 {item.Display}";
                 try
                 {
@@ -413,6 +525,7 @@ public sealed class BookmarksPage : Page
             _cancel.IsEnabled = false;
             UpdateButtons();
             UpdateSelectionStatus();
+            UpdateCounts();
         }
     }
 }

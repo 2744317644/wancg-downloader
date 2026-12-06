@@ -14,12 +14,13 @@ Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），**免�
   - **自定义代理端口**：勾选后使用 `127.0.0.1:<端口>`（默认 7890）；
   - **DoH 直连**：通过 DoH（默认 Cloudflare，备用 AliDNS/DoH.pub）解析真实 IP，用原域名做 TLS SNI 直连。
 - **进度队列**：每个下载任务显示进度/速度、可取消、完成后可直接打开文件夹。
+- **现代化界面**：自绘标题栏、薄荷绿主题、渐变背景和卡片式布局，跟随系统浅色/深色模式。
 
 ## 运行
 
 ### 安装版（推荐）
 
-1. 运行 `WnacgDownloader-Setup-1.0.6.exe`；
+1. 运行 `WnacgDownloader-Setup-1.0.7.exe`；
 2. 按向导安装（按用户安装，不需要管理员权限），会创建开始菜单快捷方式，可选桌面图标；
 3. 从开始菜单启动 `wnacg 下载器`；在「设置 → 应用」里可卸载。
 
@@ -66,6 +67,7 @@ windows/
   WnacgDownloader/
     App.xaml(.cs)            应用入口
     MainWindow.cs            NavigationView + 页面切换
+    Ui.cs                    主题、卡片、按钮、空状态等视觉组件
     DownloadPage.cs          链接解析 / 预览入口 / 下载队列
     BookmarksPage.cs         书签导入与批量下载
     PreviewPage.cs           漫画单页/双页阅读（点击左右切页）

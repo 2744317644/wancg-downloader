@@ -9,6 +9,7 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        Ui.ApplyThemeResources();
         AppDiagnostics.Log("app", "App constructed");
 
         UnhandledException += (_, e) =>

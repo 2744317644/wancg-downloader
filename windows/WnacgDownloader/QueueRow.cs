@@ -12,6 +12,7 @@ public sealed class QueueRow
     private readonly ProgressBar _bar;
     private readonly Button _cancel;
     private readonly Button _open;
+    private readonly FontIcon _statusIcon;
     private string? _folder;
 
     public Border Root { get; }
@@ -21,15 +22,24 @@ public sealed class QueueRow
     public QueueRow(string title, string referer)
     {
         _title = Ui.Text(title, 14, bold: true);
+        _title.TextTrimming = TextTrimming.CharacterEllipsis;
+        _title.MaxLines = 1;
         _status = Ui.Secondary("等待中…", 12);
         _bar = new ProgressBar
         {
             IsIndeterminate = true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 4,
+            Foreground = Ui.AccentBrush,
         };
-        _cancel = new Button { Content = "取消" };
+        _cancel = Ui.SecondaryButton("取消");
+        _cancel.MinHeight = 32;
+        _cancel.Padding = new Thickness(10, 3, 10, 3);
         _cancel.Click += (_, _) => CancelRequested?.Invoke();
-        _open = new Button { Content = "打开文件夹", IsEnabled = false };
+        _open = Ui.SecondaryButton("打开文件夹");
+        _open.MinHeight = 32;
+        _open.Padding = new Thickness(10, 3, 10, 3);
+        _open.IsEnabled = false;
         _open.Click += async (_, _) =>
         {
             if (_folder != null)
@@ -38,7 +48,24 @@ public sealed class QueueRow
             }
         };
 
-        var text = new StackPanel { Spacing = 6 };
+        _statusIcon = new FontIcon
+        {
+            Glyph = "\uE895",
+            FontSize = 14,
+            Foreground = Ui.AccentTextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var iconBadge = new Border
+        {
+            Width = 38,
+            Height = 38,
+            CornerRadius = new CornerRadius(11),
+            Background = Ui.AccentSoftBrush,
+            Child = _statusIcon,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+
+        var text = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(_title);
         text.Children.Add(_status);
         text.Children.Add(_bar);
@@ -46,27 +73,26 @@ public sealed class QueueRow
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
         };
         buttons.Children.Add(_open);
         buttons.Children.Add(_cancel);
 
         var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(text, 0);
-        Grid.SetColumn(buttons, 1);
+        grid.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(iconBadge, 0);
+        Grid.SetColumn(text, 1);
+        Grid.SetColumn(buttons, 2);
+        grid.Children.Add(iconBadge);
         grid.Children.Add(text);
         grid.Children.Add(buttons);
 
-        Root = new Border
-        {
-            Background = Ui.CardBrush,
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14),
-            Child = grid,
-        };
+        Root = Ui.Card(grid, 14);
     }
 
     public void UpdateTitle(string title)
@@ -99,7 +125,9 @@ public sealed class QueueRow
             _bar.IsIndeterminate = false;
             _bar.Value = 100;
             _status.Text = "下载完成：" + folder;
-            _cancel.IsEnabled = false;
+            _status.Foreground = Ui.AccentTextBrush;
+            _statusIcon.Glyph = "\uE73E";
+            _cancel.Visibility = Visibility.Collapsed;
             _open.IsEnabled = true;
         });
     }
@@ -110,8 +138,11 @@ public sealed class QueueRow
         {
             _bar.IsIndeterminate = false;
             _bar.ShowError = true;
+            _bar.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 113, 113));
             _status.Text = "失败：" + message;
-            _cancel.IsEnabled = false;
+            _status.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 113, 113));
+            _statusIcon.Glyph = "\uE7BA";
+            _cancel.Visibility = Visibility.Collapsed;
         });
     }
 
@@ -121,7 +152,8 @@ public sealed class QueueRow
         {
             _bar.IsIndeterminate = false;
             _status.Text = "已取消";
-            _cancel.IsEnabled = false;
+            _statusIcon.Glyph = "\uE711";
+            _cancel.Visibility = Visibility.Collapsed;
         });
     }
 
