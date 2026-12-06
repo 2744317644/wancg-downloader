@@ -5,6 +5,15 @@ using WnacgDownloader.Core;
 
 namespace WnacgDownloader;
 
+public enum QueueState
+{
+    Waiting,
+    Downloading,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
 public sealed class QueueRow
 {
     private readonly TextBlock _title;
@@ -16,8 +25,24 @@ public sealed class QueueRow
     private string? _folder;
 
     public Border Root { get; }
+    public QueueState State { get; private set; } = QueueState.Waiting;
 
     public event Action? CancelRequested;
+    public event Action? StateChanged;
+
+    private void SetState(QueueState state)
+    {
+        if (State == state)
+        {
+            return;
+        }
+
+        Ui.OnUI(() =>
+        {
+            State = state;
+            StateChanged?.Invoke();
+        });
+    }
 
     public QueueRow(string title, string referer)
     {
@@ -95,6 +120,11 @@ public sealed class QueueRow
         Root = Ui.Card(grid, 14);
     }
 
+    public void SetDownloading()
+    {
+        State = QueueState.Downloading;
+    }
+
     public void UpdateTitle(string title)
     {
         Ui.OnUI(() => _title.Text = title);
@@ -112,7 +142,7 @@ public sealed class QueueRow
 
             _status.Text =
                 progress.Total > 0
-                    ? $"{progress.Status}  ·  {progress.Done}/{progress.Total}  ·  {FormatBytes(progress.Bytes)}"
+                    ? $"{progress.Status}  ·  {FormatBytes(progress.Bytes)}"
                     : progress.Status;
         });
     }
@@ -120,6 +150,7 @@ public sealed class QueueRow
     public void Complete(string folder)
     {
         _folder = folder;
+        SetState(QueueState.Completed);
         Ui.OnUI(() =>
         {
             _bar.IsIndeterminate = false;
@@ -134,6 +165,7 @@ public sealed class QueueRow
 
     public void Fail(string message)
     {
+        SetState(QueueState.Failed);
         Ui.OnUI(() =>
         {
             _bar.IsIndeterminate = false;
@@ -148,6 +180,7 @@ public sealed class QueueRow
 
     public void Cancelled()
     {
+        SetState(QueueState.Cancelled);
         Ui.OnUI(() =>
         {
             _bar.IsIndeterminate = false;

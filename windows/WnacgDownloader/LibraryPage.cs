@@ -1,0 +1,618 @@
+using System.Diagnostics;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using WnacgDownloader.Core;
+
+namespace WnacgDownloader;
+
+/// <summary>The local collection: downloaded works, covers and reading progress.</summary>
+public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
+{
+    private readonly StackPanel _recentHost = new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 14,
+    };
+    private readonly StackPanel _listHost = new() { Spacing = 10 };
+    private readonly StackPanel _filterCategories = new() { Spacing = 8 };
+    private readonly TextBlock _count = Ui.Secondary("0 部作品", 12);
+    private readonly TextBlock _status = Ui.Secondary("正在扫描下载目录…", 12);
+    private readonly TextBlock _recentTitle = Ui.Text("最近", 19, bold: true);
+    private readonly TextBlock _statCount = Ui.Text("0", 24, bold: true);
+    private readonly TextBlock _statSize = Ui.Text("0 B", 24, bold: true);
+    private readonly TextBlock _statRead = Ui.Text("0", 24, bold: true);
+    private readonly Border _empty = Ui.EmptyState(
+        "\uE8F1",
+        "书架还是空的",
+        "在「下载」里粘贴作品链接并下载后，作品会自动出现在这里。"
+    );
+    private readonly Border _recentCard = new();
+    private FrameworkElement? _recentSection;
+    private readonly ComboBox _categoryBox = new()
+    {
+        PlaceholderText = "全部分类",
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+    private readonly ComboBox _timeBox = new()
+    {
+        ItemsSource = new List<string> { "全部时间", "最近 7 天", "最近 30 天" },
+        SelectedIndex = 0,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+    private readonly ComboBox _sortBox = new()
+    {
+        ItemsSource = new List<string> { "最近更新", "最近阅读", "标题", "文件大小" },
+        SelectedIndex = 0,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+
+    private List<LibraryItem> _all = new();
+    private string _query = "";
+    private string _category = "";
+    private bool _loading;
+    private bool _updatingFilters;
+
+    public LibraryPage()
+    {
+        var content = new StackPanel { Spacing = 22 };
+        content.Children.Add(
+            Ui.PageHeader(
+                "\uE8F1",
+                "作品库",
+                "下载、阅读和收藏，都在一个书架里。",
+                Ui.Pill("LIBRARY", accent: true)
+            )
+        );
+        var body = new Grid { ColumnSpacing = 22 };
+        body.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(286) });
+
+        var left = new StackPanel
+        {
+            Spacing = 22,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        _recentSection = BuildRecentSection();
+        left.Children.Add(_recentSection);
+        left.Children.Add(BuildListSection());
+
+        var filters = BuildFilterPanel();
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(filters, 1);
+        body.Children.Add(left);
+        body.Children.Add(filters);
+        content.Children.Add(body);
+
+        Content = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = Ui.PageBackground,
+            Padding = new Thickness(Ui.PagePadding, 10, Ui.PagePadding, 32),
+            Content = new Grid
+            {
+                MaxWidth = Ui.PageMaxWidth,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { content },
+            },
+        };
+
+        _categoryBox.SelectionChanged += (_, _) =>
+        {
+            if (!_updatingFilters && _categoryBox.SelectedItem is string category)
+            {
+                _category = category == "全部分类" ? "" : category;
+                ApplyFilters();
+            }
+        };
+        _timeBox.SelectionChanged += (_, _) => ApplyFilters();
+        _sortBox.SelectionChanged += (_, _) => ApplyFilters();
+
+        _ = RefreshAsync();
+    }
+
+    private FrameworkElement BuildRecentSection()
+    {
+        var stack = new StackPanel { Spacing = 12 };
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titleStack = new StackPanel { Spacing = 2 };
+        titleStack.Children.Add(_recentTitle);
+        titleStack.Children.Add(Ui.Secondary("从上次读到的地方继续。", 12));
+        Grid.SetColumn(titleStack, 0);
+        header.Children.Add(titleStack);
+        var allButton = Ui.SecondaryButton("查看全部");
+        allButton.Click += (_, _) => _listHost.StartBringIntoView();
+        Grid.SetColumn(allButton, 1);
+        header.Children.Add(allButton);
+        stack.Children.Add(header);
+
+        _recentHost.MinHeight = 10;
+        var scroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Enabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Disabled,
+            Content = _recentHost,
+        };
+        _recentCard.Child = scroller;
+        _recentCard.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        _recentCard.BorderThickness = new Thickness(0);
+        stack.Children.Add(_recentCard);
+        return stack;
+    }
+
+    private FrameworkElement BuildListSection()
+    {
+        var stack = new StackPanel { Spacing = 12 };
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titleStack = new StackPanel { Spacing = 2 };
+        titleStack.Children.Add(Ui.Text("全部作品", 19, bold: true));
+        titleStack.Children.Add(_status);
+        Grid.SetColumn(titleStack, 0);
+        header.Children.Add(titleStack);
+        _count.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_count, 1);
+        header.Children.Add(_count);
+        stack.Children.Add(header);
+        stack.Children.Add(_listHost);
+        stack.Children.Add(_empty);
+        return stack;
+    }
+
+    private FrameworkElement BuildFilterPanel()
+    {
+        var stack = new StackPanel { Spacing = 18 };
+
+        var heading = new StackPanel { Spacing = 2 };
+        heading.Children.Add(Ui.Text("筛选", 16, bold: true));
+        heading.Children.Add(Ui.Secondary("整理你的书架。", 12));
+        stack.Children.Add(heading);
+
+        stack.Children.Add(Labeled("分类", _categoryBox));
+        stack.Children.Add(Labeled("时间", _timeBox));
+        stack.Children.Add(Labeled("排序", _sortBox));
+
+        var stats = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 4, 0, 0) };
+        for (var i = 0; i < 3; i++)
+        {
+            stats.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            );
+        }
+
+        AddStat(stats, 0, "作品", _statCount);
+        AddStat(stats, 1, "容量", _statSize);
+        AddStat(stats, 2, "已读", _statRead);
+        stack.Children.Add(stats);
+
+        stack.Children.Add(Ui.Divider());
+        var refresh = Ui.AccentButton("重新扫描");
+        refresh.HorizontalAlignment = HorizontalAlignment.Stretch;
+        refresh.Click += async (_, _) => await RefreshAsync();
+        stack.Children.Add(refresh);
+
+        var openDir = Ui.SecondaryButton("打开下载目录");
+        openDir.HorizontalAlignment = HorizontalAlignment.Stretch;
+        openDir.Click += (_, _) =>
+            OpenFolder(SettingsStore.Expand(AppServices.Instance.Settings.DownloadDirectory));
+        stack.Children.Add(openDir);
+
+        return Ui.Card(stack, 20, elevated: true);
+    }
+
+    private static void AddStat(Grid grid, int column, string label, TextBlock value)
+    {
+        var stack = new StackPanel { Spacing = 1 };
+        value.FontSize = 18;
+        stack.Children.Add(value);
+        stack.Children.Add(Ui.Secondary(label, 10));
+        Grid.SetColumn(stack, column);
+        grid.Children.Add(stack);
+    }
+
+    private static FrameworkElement Labeled(string label, FrameworkElement control)
+    {
+        var stack = new StackPanel { Spacing = 6 };
+        stack.Children.Add(Ui.Text(label, 12, bold: true));
+        stack.Children.Add(control);
+        return stack;
+    }
+
+    public void ApplySearch(string query)
+    {
+        _query = query ?? "";
+        ApplyFilters();
+    }
+
+    public async Task RefreshAsync()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        _loading = true;
+        _status.Text = "正在扫描下载目录…";
+        try
+        {
+            var items = await LibraryStore.ScanAsync(AppServices.Instance.Settings);
+            _all = items;
+            PopulateCategories();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.Exception("library-scan", ex);
+            _status.Text = "扫描失败：" + ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void PopulateCategories()
+    {
+        var categories = _all
+            .Select(x => x.Category)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        categories.Insert(0, "全部分类");
+
+        _updatingFilters = true;
+        try
+        {
+            var selected = _categoryBox.SelectedItem as string;
+            _categoryBox.ItemsSource = categories;
+            var index = selected == null ? 0 : categories.IndexOf(selected);
+            _categoryBox.SelectedIndex = index >= 0 ? index : 0;
+            if (_categoryBox.SelectedItem is string current && current != "全部分类")
+            {
+                _category = current;
+            }
+            else
+            {
+                _category = "";
+            }
+        }
+        finally
+        {
+            _updatingFilters = false;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        IEnumerable<LibraryItem> query = _all;
+        if (!string.IsNullOrWhiteSpace(_query))
+        {
+            query = query.Where(
+                x =>
+                    x.Title.Contains(_query, StringComparison.OrdinalIgnoreCase)
+                    || x.Category.Contains(_query, StringComparison.OrdinalIgnoreCase)
+                    || x.Aid.Contains(_query, StringComparison.OrdinalIgnoreCase)
+            );
+        }
+
+        if (!string.IsNullOrWhiteSpace(_category))
+        {
+            query = query.Where(
+                x => string.Equals(x.Category, _category, StringComparison.OrdinalIgnoreCase)
+            );
+        }
+
+        var timeIndex = _timeBox.SelectedIndex;
+        if (timeIndex == 1)
+        {
+            var since = DateTime.UtcNow.AddDays(-7);
+            query = query.Where(x => x.Modified >= since);
+        }
+        else if (timeIndex == 2)
+        {
+            var since = DateTime.UtcNow.AddDays(-30);
+            query = query.Where(x => x.Modified >= since);
+        }
+
+        query = _sortBox.SelectedIndex switch
+        {
+            1 => query.OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue),
+            2 => query.OrderBy(x => x.Title, StringComparer.OrdinalIgnoreCase),
+            3 => query.OrderByDescending(x => x.Bytes),
+            _ => query.OrderByDescending(x => x.Modified),
+        };
+
+        var filtering =
+            !string.IsNullOrWhiteSpace(_query)
+            || !string.IsNullOrWhiteSpace(_category)
+            || _timeBox.SelectedIndex > 0;
+        if (_recentSection != null)
+        {
+            _recentSection.Visibility = filtering ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        var items = query.ToList();
+        BuildRecent();
+        BuildList(items);
+        BuildStats();
+
+        _count.Text = $"{items.Count} 部作品";
+        _status.Text = _all.Count == 0 ? "下载完成后会自动收录。" : $"共 {_all.Count} 部作品";
+        _empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _listHost.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void BuildStats()
+    {
+        _statCount.Text = _all.Count.ToString();
+        _statSize.Text = LibraryItem.FormatSize(_all.Sum(x => x.Bytes));
+        _statRead.Text = _all.Count(x => x.LastReadAt != null).ToString();
+    }
+
+    private void BuildRecent()
+    {
+        _recentHost.Children.Clear();
+        var recent = _all
+            .Where(x => x.HasImages || x.HasPdf)
+            .OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue)
+            .ThenByDescending(x => x.Modified)
+            .Take(8)
+            .ToList();
+        _recentTitle.Text = recent.Any(x => x.LastReadAt != null) ? "最近阅读" : "最近添加";
+        _recentCard.Visibility = recent.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var item in recent)
+        {
+            _recentHost.Children.Add(BuildRecentCard(item));
+        }
+    }
+
+    private FrameworkElement BuildRecentCard(LibraryItem item)
+    {
+        var cover = new Border
+        {
+            Width = 152,
+            Height = 148,
+            CornerRadius = new CornerRadius(13),
+            Background = Ui.AccentSoftBrush,
+            Child = BuildCoverImage(item, 152, 148),
+        };
+        var title = Ui.Text(item.Title, 13, bold: true);
+        title.MaxLines = 2;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        var meta = Ui.Secondary(
+            item.LastReadAt != null ? $"第 {item.LastPage + 1} 页继续" : item.MetaText,
+            11
+        );
+        meta.MaxLines = 1;
+        meta.TextTrimming = TextTrimming.CharacterEllipsis;
+        var stack = new StackPanel { Spacing = 6, Width = 168 };
+        stack.Children.Add(cover);
+        stack.Children.Add(title);
+        stack.Children.Add(meta);
+
+        var button = new Button
+        {
+            Content = stack,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            Tag = item,
+        };
+        button.Click += (_, _) => OpenItem(item);
+        return button;
+    }
+
+    private FrameworkElement BuildCoverImage(LibraryItem item, double width, double height)
+    {
+        var grid = new Grid();
+        var icon = new FontIcon
+        {
+            Glyph = item.HasImages ? "\uE736" : "\uE8A5",
+            FontSize = Math.Max(20, height * 0.24),
+            Foreground = Ui.AccentTextBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        grid.Children.Add(icon);
+
+        var kind = item.HasPdf ? "PDF" : item.HasZip ? "ZIP" : "图片";
+        var badge = new Border
+        {
+            Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(28, 124, 155, 255)),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 2, 6, 2),
+            Margin = new Thickness(0, 0, 0, 9),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Child = new TextBlock
+            {
+                Text = kind,
+                FontSize = 9,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Ui.AccentTextBrush,
+            },
+        };
+        grid.Children.Add(badge);
+
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        grid.Children.Add(image);
+        _ = LoadCoverAsync(image, item.CoverPath);
+        return grid;
+    }
+
+    private void BuildList(List<LibraryItem> items)
+    {
+        _listHost.Children.Clear();
+        foreach (var item in items)
+        {
+            _listHost.Children.Add(BuildRow(item));
+        }
+    }
+
+    private FrameworkElement BuildRow(LibraryItem item)
+    {
+        var grid = new Grid { ColumnSpacing = 14 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var cover = new Border
+        {
+            Width = 54,
+            Height = 72,
+            CornerRadius = new CornerRadius(9),
+            Background = Ui.AccentSoftBrush,
+            Child = BuildCoverImage(item, 54, 72),
+        };
+        Grid.SetColumn(cover, 0);
+        grid.Children.Add(cover);
+
+        var text = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        var title = Ui.Text(item.Title, 14, bold: true);
+        title.MaxLines = 1;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        text.Children.Add(title);
+        text.Children.Add(Ui.Secondary(item.MetaText, 11));
+        if (item.LastReadAt != null)
+        {
+            text.Children.Add(
+                Ui.Secondary($"上次读到第 {item.LastPage + 1} 页 · {item.LastReadAt:MM-dd HH:mm}", 11)
+            );
+        }
+        else
+        {
+            text.Children.Add(Ui.Secondary($"添加于 {item.Modified.ToLocalTime():yyyy-MM-dd}", 11));
+        }
+
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 7,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var read = Ui.AccentButton(item.HasImages ? "阅读" : "打开");
+        read.Click += (_, _) => OpenItem(item);
+        var folder = Ui.SecondaryButton("文件夹");
+        folder.Click += (_, _) => OpenFolder(item.FolderPath);
+        actions.Children.Add(read);
+        actions.Children.Add(folder);
+
+        if (item.HasPdf)
+        {
+            var pdf = Ui.SecondaryButton("PDF");
+            pdf.Click += (_, _) => OpenFile(item.PdfPath);
+            actions.Children.Add(pdf);
+        }
+
+        Grid.SetColumn(actions, 2);
+        grid.Children.Add(actions);
+        return Ui.Card(grid, 12);
+    }
+
+    private void OpenItem(LibraryItem item)
+    {
+        if (item.HasImages)
+        {
+            ((MainWindow)App.MainWindow!).OpenReader(item);
+        }
+        else if (item.HasPdf)
+        {
+            OpenFile(item.PdfPath);
+        }
+        else if (item.HasZip)
+        {
+            OpenFile(item.ZipPath);
+        }
+        else
+        {
+            OpenFolder(item.FolderPath);
+        }
+    }
+
+    private async Task LoadCoverAsync(Image image, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(path);
+            image.Source = await Ui.CreateBitmapAsync(bytes);
+        }
+        catch
+        {
+            // Missing/broken cover keeps the gradient placeholder.
+        }
+    }
+
+    private void OpenFolder(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path))
+            {
+                return;
+            }
+
+            Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"\"{path}\"",
+                    UseShellExecute = true,
+                }
+            );
+        }
+        catch
+        {
+            // Explorer is best-effort.
+        }
+    }
+
+    private void OpenFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = path,
+                    UseShellExecute = true,
+                }
+            );
+        }
+        catch
+        {
+            // The file association is owned by the user's system.
+        }
+    }
+}

@@ -34,6 +34,28 @@ public sealed class DownloadService
         var targetDir = UniqueDirectory(baseDir, folderName);
         Directory.CreateDirectory(targetDir);
 
+        // The library view uses cover.jpg when it exists. A failed cover must
+        // never fail the actual download, so keep this best-effort.
+        if (!string.IsNullOrWhiteSpace(album.CoverUrl))
+        {
+            try
+            {
+                var cover = await _client.GetBytesAsync(album.CoverUrl, album.PageUrl, ct);
+                if (cover.Length > 0)
+                {
+                    await File.WriteAllBytesAsync(Path.Combine(targetDir, "cover.jpg"), cover, ct);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // No cover is a cosmetic loss only.
+            }
+        }
+
         var total = pageUrls.Count;
         var done = 0;
         long bytes = 0;

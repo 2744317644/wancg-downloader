@@ -1,10 +1,10 @@
-; wnacg 下载器 Windows installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=1.0.7 wnacg.iss
+; 漫画库 Windows installer (Inno Setup 6)
+; Build: ISCC.exe /DMyAppVersion=1.0.8 wnacg.iss
 ; Expects the published app in ..\dist\WnacgDownloader-win-x64\
 
-#define MyAppName "wnacg 下载器"
+#define MyAppName "漫画库"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.7"
+  #define MyAppVersion "1.0.8"
 #endif
 #define MyAppPublisher "wnacg"
 #define MyAppExeName "WnacgDownloader.exe"
@@ -32,7 +32,7 @@ ArchitecturesAllowed=x64compatible
 CloseApplications=yes
 SetupLogging=yes
 VersionInfoVersion={#MyAppVersion}
-VersionInfoDescription=wnacg 下载器安装程序
+VersionInfoDescription=漫画库安装程序
 VersionInfoProductName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
 
@@ -46,8 +46,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\dist\WnacgDownloader-win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\wnacg 下载器"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\wnacg 下载器"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\漫画库"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\漫画库"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "启动 wnacg 下载器"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "启动漫画库"; Flags: nowait postinstall skipifsilent

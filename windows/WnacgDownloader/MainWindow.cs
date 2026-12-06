@@ -1,5 +1,7 @@
 using Microsoft.UI;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using WnacgDownloader.Core;
@@ -8,21 +10,31 @@ namespace WnacgDownloader;
 
 public sealed class MainWindow : Window
 {
+    private readonly Grid _pageHost = new();
+    private readonly TextBox _searchBox = Ui.Input("搜索作品、文件夹…");
+    private readonly Button _addButton = Ui.AccentButton("＋ 添加下载");
+    private readonly Grid _topBar = new();
+    private readonly StackPanel _railItems = new() { Spacing = 6 };
+    private readonly List<RailEntry> _rail = new();
+    private readonly Dictionary<string, Page> _pages = new();
+
+    private LibraryPage? _libraryPage;
+    private DownloadsPage? _downloadsPage;
+    private ReadingPage? _readingPage;
+    private BookmarksPage? _bookmarksPage;
+    private SettingsPage? _settingsPage;
+
+    private string _currentTag = "library";
+    private string? _returnTag;
     private bool _didInitialResize;
-    private readonly NavigationView _nav = new();
-    private readonly NavigationViewItem _downloadItem = new()
-    {
-        Content = "下载",
-        Tag = "download",
-        Icon = new FontIcon { Glyph = "\uE896" },
-    };
-    private readonly DownloadPage _downloadPage = new();
-    private readonly BookmarksPage _bookmarksPage = new();
-    private readonly SettingsPage _settingsPage = new();
+
+    private sealed record RailEntry(string Tag, Button Button, FontIcon Icon, TextBlock Label);
 
     public MainWindow()
     {
-        Title = "wnacg 下载器";
+        Title = "漫画库";
+        AppDiagnostics.Log("app", "MainWindow constructing");
+
         try
         {
             var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
@@ -33,7 +45,7 @@ public sealed class MainWindow : Window
         }
         catch
         {
-            // A custom title-bar icon is cosmetic.
+            // A window icon is cosmetic.
         }
 
         try
@@ -42,15 +54,14 @@ public sealed class MainWindow : Window
         }
         catch
         {
-            // Mica is available on Windows 11 only; the page gradients are the
-            // fallback and keep the app looking intentional on older systems.
+            // Mica is Windows 11 only; the dark gradient is the fallback.
         }
 
         try
         {
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             WindowSizing.Apply(hwnd);
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 950));
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 960));
             Activated += (_, _) =>
             {
                 if (_didInitialResize)
@@ -62,9 +73,9 @@ public sealed class MainWindow : Window
                 try
                 {
                     var size = AppWindow.Size;
-                    if (size.Width < 1100 || size.Height < 700)
+                    if (size.Width < 1120 || size.Height < 720)
                     {
-                        AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 950));
+                        AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 960));
                     }
                 }
                 catch
@@ -82,75 +93,251 @@ public sealed class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(titleBar);
 
-        _nav.PaneDisplayMode = NavigationViewPaneDisplayMode.Left;
-        _nav.IsSettingsVisible = false;
-        _nav.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
-        _nav.IsPaneOpen = true;
-        _nav.OpenPaneLength = 224;
-        _nav.CompactPaneLength = 56;
-        _nav.Background = Ui.NavPaneBackground;
-        _nav.PaneFooter = new TextBlock
-        {
-            Text = "v1.0.7 · Windows",
-            FontSize = 11,
-            Foreground = Ui.TextSecondaryBrush,
-            Margin = new Thickness(16, 8, 16, 16),
-        };
-        try
-        {
-            var transparent = new SolidColorBrush(Colors.Transparent);
-            _nav.Resources["NavigationViewDefaultPaneBackground"] = Ui.NavPaneBackground;
-            _nav.Resources["NavigationViewContentBackground"] = transparent;
-            _nav.Resources["NavigationViewContentGridBorderBrush"] = transparent;
-            _nav.Resources["NavigationViewContentGridBorderThickness"] = new Thickness(0);
-            _nav.Resources["NavigationViewContentGridCornerRadius"] = new CornerRadius(0);
-        }
-        catch
-        {
-            // Pane background is cosmetic.
-        }
-
-        _nav.MenuItems.Add(new NavigationViewItemHeader { Content = "工作区" });
-        _nav.MenuItems.Add(_downloadItem);
-        _nav.MenuItems.Add(
-            new NavigationViewItem
-            {
-                Content = "书签",
-                Tag = "bookmarks",
-                Icon = new FontIcon { Glyph = "\uE8A4" },
-            }
-        );
-        _nav.MenuItems.Add(
-            new NavigationViewItem
-            {
-                Content = "设置",
-                Tag = "settings",
-                Icon = new FontIcon { Glyph = "\uE713" },
-            }
-        );
-
-        _nav.SelectionChanged += OnSelectionChanged;
-        _nav.Content = _downloadPage;
-
-        var root = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
+        var root = new Grid { Background = Ui.PageBackground };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var body = new Grid();
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
+        body.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+
+        var rail = BuildRail();
+        Grid.SetColumn(rail, 0);
+
+        var main = new Grid();
+        main.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        main.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var topBar = BuildTopBar();
+        Grid.SetRow(topBar, 0);
+        Grid.SetRow(_pageHost, 1);
+        _pageHost.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _pageHost.VerticalAlignment = VerticalAlignment.Stretch;
+        main.Children.Add(topBar);
+        main.Children.Add(_pageHost);
+        Grid.SetColumn(main, 1);
+
+        body.Children.Add(rail);
+        body.Children.Add(main);
+
         Grid.SetRow(titleBar, 0);
-        Grid.SetRow(_nav, 1);
+        Grid.SetRow(body, 1);
         root.Children.Add(titleBar);
-        root.Children.Add(_nav);
+        root.Children.Add(body);
         Content = root;
-        _nav.SelectedItem = _downloadItem;
+
+        _searchBox.TextChanged += (_, _) =>
+        {
+            if (CurrentPage is ISearchablePage searchable)
+            {
+                searchable.ApplySearch(_searchBox.Text.Trim());
+            }
+        };
+        _addButton.Click += (_, _) =>
+        {
+            NavigateTo("downloads");
+            _downloadsPage?.FocusUrl();
+        };
+
+        NavigateTo("library");
     }
 
-    private static Grid BuildTitleBar()
+    private Page? CurrentPage => _pageHost.Children.FirstOrDefault() as Page;
+
+    private Border BuildRail()
+    {
+        var railRoot = new Grid { Padding = new Thickness(10, 14, 10, 14) };
+        railRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        railRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        railRoot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        railRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var logo = new Border
+        {
+            Width = 48,
+            Height = 48,
+            CornerRadius = new CornerRadius(15),
+            Background = Ui.AccentGradient,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 18),
+            Child = new TextBlock
+            {
+                Text = "漫",
+                FontSize = 22,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Colors.White),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        Grid.SetRow(logo, 0);
+        railRoot.Children.Add(logo);
+
+        _railItems.Margin = new Thickness(0, 2, 0, 0);
+        AddRailItem("library", "作品库", "\uE8F1");
+        AddRailItem("downloads", "下载", "\uE896");
+        AddRailItem("reading", "阅读", "\uE736");
+        AddRailItem("bookmarks", "收藏", "\uE8A4");
+        Grid.SetRow(_railItems, 1);
+        railRoot.Children.Add(_railItems);
+
+        var settings = BuildRailButton("settings", "设置", "\uE713");
+        Grid.SetRow(settings, 3);
+        railRoot.Children.Add(settings);
+
+        return new Border
+        {
+            Background = Ui.NavPaneBackground,
+            BorderBrush = Ui.DividerBrush,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = railRoot,
+        };
+    }
+
+    private void AddRailItem(string tag, string label, string glyph)
+    {
+        _railItems.Children.Add(BuildRailButton(tag, label, glyph));
+    }
+
+    private Button BuildRailButton(string tag, string label, string glyph)
+    {
+        var icon = new FontIcon
+        {
+            Glyph = glyph,
+            FontSize = 19,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 10,
+            FontFamily = new FontFamily("Segoe UI Variable Text"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var content = new StackPanel
+        {
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        content.Children.Add(icon);
+        content.Children.Add(text);
+
+        var button = new Button
+        {
+            Content = content,
+            Tag = tag,
+            Height = 64,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(2),
+        };
+        button.Resources["ButtonBackgroundPointerOver"] = Ui.AccentSoftBrush;
+        button.Resources["ButtonBackgroundPressed"] = Ui.AccentSoftBrush;
+        button.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(Colors.Transparent);
+        button.Resources["ButtonBorderBrushPressed"] = new SolidColorBrush(Colors.Transparent);
+        AutomationProperties.SetName(button, label);
+        AutomationProperties.SetName(icon, "");
+        button.Click += (_, _) => NavigateTo(tag);
+        _rail.Add(new RailEntry(tag, button, icon, text));
+        return button;
+    }
+
+    private Grid BuildTopBar()
+    {
+        _topBar.Height = 64;
+        _topBar.Padding = new Thickness(28, 14, 28, 10);
+        _topBar.ColumnSpacing = 12;
+        _topBar.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        _topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var searchShell = new Border
+        {
+            Background = Ui.InputBackgroundBrush,
+            BorderBrush = Ui.InputBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Height = 42,
+            Padding = new Thickness(12, 0, 12, 0),
+        };
+        var searchGrid = new Grid { ColumnSpacing = 8 };
+        searchGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        searchGrid.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        var searchIcon = new FontIcon
+        {
+            Glyph = "\uE721",
+            FontSize = 15,
+            Foreground = Ui.TextSecondaryBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _searchBox.Background = new SolidColorBrush(Colors.Transparent);
+        _searchBox.BorderThickness = new Thickness(0);
+        _searchBox.MinHeight = 38;
+        _searchBox.Padding = new Thickness(2, 0, 0, 0);
+        _searchBox.FontSize = 13;
+        Grid.SetColumn(searchIcon, 0);
+        Grid.SetColumn(_searchBox, 1);
+        searchGrid.Children.Add(searchIcon);
+        searchGrid.Children.Add(_searchBox);
+        searchShell.Child = searchGrid;
+        Grid.SetColumn(searchShell, 0);
+        _topBar.Children.Add(searchShell);
+
+        _addButton.Height = 40;
+        _addButton.MinHeight = 40;
+        _addButton.Padding = new Thickness(16, 6, 16, 6);
+        Grid.SetColumn(_addButton, 1);
+        _topBar.Children.Add(_addButton);
+
+        var refresh = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE72C", FontSize = 15 },
+            Width = 40,
+            Height = 40,
+            CornerRadius = new CornerRadius(11),
+            Background = Ui.CardBackground,
+            BorderBrush = Ui.CardBorderBrush,
+            BorderThickness = new Thickness(1),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        ToolTipService.SetToolTip(refresh, "刷新");
+        AutomationProperties.SetName(refresh, "刷新");
+        refresh.Click += async (_, _) =>
+        {
+            if (CurrentPage is IRefreshablePage refreshable)
+            {
+                await refreshable.RefreshAsync();
+            }
+        };
+        Grid.SetColumn(refresh, 2);
+        _topBar.Children.Add(refresh);
+
+        return _topBar;
+    }
+
+    private Grid BuildTitleBar()
     {
         var bar = new Grid
         {
-            Height = 48,
-            Padding = new Thickness(16, 0, 150, 0),
+            Height = 44,
+            Padding = new Thickness(18, 0, 150, 0),
             Background = Ui.ChromeBackground,
         };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bar.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var left = new StackPanel
@@ -162,74 +349,153 @@ public sealed class MainWindow : Window
         left.Children.Add(
             new Border
             {
-                Width = 26,
-                Height = 26,
+                Width = 24,
+                Height = 24,
                 CornerRadius = new CornerRadius(8),
-                Background = Ui.AccentBrush,
+                Background = Ui.AccentGradient,
                 Child = new TextBlock
                 {
-                    Text = "w",
-                    FontSize = 16,
-                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                    Foreground = new SolidColorBrush(Ui.AccentInk),
+                    Text = "漫",
+                    FontSize = 13,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(Colors.White),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
             }
         );
-        var name = new TextBlock
-        {
-            Text = "wnacg",
-            FontSize = 13,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = Ui.TextPrimaryBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var suffix = new TextBlock
-        {
-            Text = "下载器",
-            FontSize = 12,
-            Foreground = Ui.TextSecondaryBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        left.Children.Add(name);
-        left.Children.Add(suffix);
+        left.Children.Add(
+            new TextBlock
+            {
+                Text = "漫画库",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Ui.TextPrimaryBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+            }
+        );
+        left.Children.Add(
+            new TextBlock
+            {
+                Text = "MANGA LIBRARY",
+                FontSize = 9,
+                CharacterSpacing = 100,
+                Foreground = Ui.TextSecondaryBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+            }
+        );
+        Grid.SetColumn(left, 0);
         bar.Children.Add(left);
+
+        var hint = new TextBlock
+        {
+            Text = "下载 · 阅读 · 作品库",
+            FontSize = 11,
+            Foreground = Ui.TextSecondaryBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(hint, 1);
+        bar.Children.Add(hint);
         return bar;
     }
 
-    private void OnSelectionChanged(
-        NavigationView sender,
-        NavigationViewSelectionChangedEventArgs args
-    )
+    public void NavigateTo(string tag)
     {
-        var tag = (args.SelectedItemContainer?.Tag as string) ?? "download";
-        switch (tag)
+        _returnTag = null;
+        _currentTag = tag;
+        var page = GetOrCreatePage(tag);
+        _pageHost.Children.Clear();
+        _pageHost.Children.Add(page);
+
+        var showSearch = tag is "library" or "reading" or "bookmarks";
+        _topBar.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
+        _searchBox.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
+        _addButton.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
+        _searchBox.PlaceholderText = tag switch
         {
-            case "bookmarks":
-                _nav.Content = _bookmarksPage;
-                break;
-            case "settings":
-                _nav.Content = _settingsPage;
-                break;
-            default:
-                _nav.Content = _downloadPage;
-                break;
+            "reading" => "搜索阅读记录与作品…",
+            "bookmarks" => "搜索收藏…",
+            _ => "搜索作品、文件夹…",
+        };
+
+        foreach (var entry in _rail)
+        {
+            var selected = entry.Tag == tag;
+            entry.Button.Background = selected
+                ? Ui.AccentSoftBrush
+                : new SolidColorBrush(Colors.Transparent);
+            entry.Icon.Foreground = selected ? Ui.AccentTextBrush : Ui.TextSecondaryBrush;
+            entry.Label.Foreground = selected ? Ui.AccentTextBrush : Ui.TextSecondaryBrush;
+            entry.Label.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+
+        if (page is ISearchablePage searchable)
+        {
+            searchable.ApplySearch(_searchBox.Text.Trim());
+        }
+
+        if (page is IRefreshablePage refreshable && tag is "library" or "reading")
+        {
+            _ = refreshable.RefreshAsync();
         }
     }
 
-    public void ShowPreview(AlbumPreview album)
+    private Page GetOrCreatePage(string tag)
     {
-        _nav.IsPaneVisible = false;
-        _nav.IsPaneToggleButtonVisible = false;
-        _nav.Content = new PreviewPage(album);
+        if (_pages.TryGetValue(tag, out var cached))
+        {
+            return cached;
+        }
+
+        Page page = tag switch
+        {
+            "downloads" => _downloadsPage ??= new DownloadsPage(),
+            "reading" => _readingPage ??= new ReadingPage(),
+            "bookmarks" => _bookmarksPage ??= new BookmarksPage(),
+            "settings" => _settingsPage ??= new SettingsPage(),
+            _ => _libraryPage ??= new LibraryPage(),
+        };
+        _pages[tag] = page;
+        return page;
     }
 
     public void ShowDownloadPage()
     {
-        _nav.IsPaneVisible = true;
-        _nav.IsPaneToggleButtonVisible = true;
-        _nav.SelectedItem = _downloadItem;
-        _nav.Content = _downloadPage;
+        NavigateTo("downloads");
+    }
+
+    public void ShowLibrary()
+    {
+        NavigateTo("library");
+    }
+
+    public void ShowPreview(AlbumPreview album)
+    {
+        _returnTag = _currentTag;
+        var reader = new PreviewPage(album, () => NavigateTo(_returnTag ?? "library"));
+        _pageHost.Children.Clear();
+        _pageHost.Children.Add(reader);
+        _topBar.Visibility = Visibility.Collapsed;
+    }
+
+    public void OpenReader(LibraryItem item)
+    {
+        _returnTag = _currentTag;
+        var reader = new ReaderPage(item, () => NavigateTo(_returnTag ?? "library"));
+        _pageHost.Children.Clear();
+        _pageHost.Children.Add(reader);
+        _topBar.Visibility = Visibility.Collapsed;
+    }
+
+    public void RefreshLibrary()
+    {
+        _libraryPage?.RefreshAsync();
+        _readingPage?.RefreshAsync();
+    }
+
+    public void NotifyDownloadCompleted()
+    {
+        RefreshLibrary();
     }
 }

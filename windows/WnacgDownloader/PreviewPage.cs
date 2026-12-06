@@ -9,6 +9,7 @@ namespace WnacgDownloader;
 public sealed class PreviewPage : Page
 {
     private readonly AlbumPreview _album;
+    private readonly Action _onBack;
     private readonly TextBlock _titleBlock = Ui.Text("", 20, bold: true);
     private readonly TextBlock _status = Ui.Secondary("正在读取图片地址…", 12);
     private readonly TextBlock _pageLabel = Ui.Text("", 14, bold: true);
@@ -49,9 +50,10 @@ public sealed class PreviewPage : Page
     private bool _loading;
     private CancellationTokenSource? _loadCts;
 
-    public PreviewPage(AlbumPreview album)
+    public PreviewPage(AlbumPreview album, Action? onBack = null)
     {
         _album = album;
+        _onBack = onBack ?? (() => ((MainWindow)App.MainWindow!).ShowDownloadPage());
 
         // Header.
         var header = new Grid { ColumnSpacing = 12 };
@@ -62,7 +64,7 @@ public sealed class PreviewPage : Page
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var back = new Button { Content = "← 返回" };
-        back.Click += (_, _) => ((MainWindow)App.MainWindow!).ShowDownloadPage();
+        back.Click += (_, _) => _onBack();
 
         var titleStack = new StackPanel { Spacing = 4 };
         titleStack.Children.Add(_titleBlock);
@@ -407,6 +409,10 @@ public sealed class PreviewPage : Page
             );
             _status.Text = "下载完成：" + folder;
             Ui.ShowInfo(_info, "下载完成：" + folder, InfoBarSeverity.Success);
+            if (App.MainWindow is MainWindow main)
+            {
+                main.NotifyDownloadCompleted();
+            }
         }
         catch (Exception ex)
         {

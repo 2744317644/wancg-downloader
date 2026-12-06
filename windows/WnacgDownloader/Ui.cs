@@ -18,14 +18,15 @@ namespace WnacgDownloader;
 /// </summary>
 public static class Ui
 {
-    public static readonly Color AccentColor = Color.FromArgb(255, 45, 212, 191);
-    public static readonly Color AccentInk = Color.FromArgb(255, 4, 47, 43);
+    public static readonly Color AccentColor = Color.FromArgb(255, 124, 155, 255);
+    public static readonly Color AccentInk = Color.FromArgb(255, 7, 14, 28);
+    public static readonly Color VioletColor = Color.FromArgb(255, 167, 139, 250);
     private static readonly FontFamily AppFont = new("Segoe UI Variable Text");
 
     private static bool Dark => Application.Current?.RequestedTheme == ApplicationTheme.Dark;
 
-    public static double PageMaxWidth => 1000;
-    public static double PagePadding => 30;
+    public static double PageMaxWidth => 1180;
+    public static double PagePadding => 28;
 
     public static Brush PageBackground
     {
@@ -38,15 +39,15 @@ public static class Ui
             };
             if (Dark)
             {
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 8, 13, 23), Offset = 0 });
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 11, 20, 32), Offset = 0.55 });
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 7, 14, 23), Offset = 1 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 6, 9, 16), Offset = 0 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 10, 17, 30), Offset = 0.52 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 15, 23, 40), Offset = 1 });
             }
             else
             {
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 244, 248, 252), Offset = 0 });
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 238, 244, 250), Offset = 0.55 });
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 250, 252, 255), Offset = 1 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 247, 249, 255), Offset = 0 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 241, 245, 254), Offset = 0.52 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 250, 251, 255), Offset = 1 });
             }
 
             return brush;
@@ -55,59 +56,74 @@ public static class Ui
 
     public static Brush CardBackground =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(190, 19, 29, 43) : Color.FromArgb(232, 255, 255, 255)
+            Dark ? Color.FromArgb(236, 18, 26, 41) : Color.FromArgb(232, 255, 255, 255)
         );
 
     public static Brush ElevatedCardBackground =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(230, 25, 37, 54) : Color.FromArgb(252, 255, 255, 255)
+            Dark ? Color.FromArgb(250, 24, 34, 53) : Color.FromArgb(252, 255, 255, 255)
         );
 
     public static Brush CardBorderBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(32, 255, 255, 255) : Color.FromArgb(20, 15, 23, 42)
+            Dark ? Color.FromArgb(46, 72, 91, 126) : Color.FromArgb(20, 15, 23, 42)
         );
 
     public static Brush AccentBrush => new SolidColorBrush(AccentColor);
 
+    public static Brush AccentGradient
+    {
+        get
+        {
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+            };
+            brush.GradientStops.Add(new GradientStop { Color = AccentColor, Offset = 0 });
+            brush.GradientStops.Add(new GradientStop { Color = VioletColor, Offset = 1 });
+            return brush;
+        }
+    }
+
     public static Brush AccentTextBrush =>
-        new SolidColorBrush(Dark ? AccentColor : Color.FromArgb(255, 13, 116, 98));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 168, 190, 255) : Color.FromArgb(255, 67, 86, 176));
 
     public static Brush AccentSoftBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(44, 45, 212, 191) : Color.FromArgb(26, 13, 148, 136)
+            Dark ? Color.FromArgb(40, 124, 155, 255) : Color.FromArgb(26, 99, 102, 241)
         );
 
     public static Brush TextPrimaryBrush =>
-        new SolidColorBrush(Dark ? Color.FromArgb(255, 244, 247, 252) : Color.FromArgb(255, 15, 23, 42));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 242, 246, 255) : Color.FromArgb(255, 15, 23, 42));
 
     public static Brush TextSecondaryBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(160, 226, 232, 240) : Color.FromArgb(150, 51, 65, 85)
+            Dark ? Color.FromArgb(170, 160, 176, 204) : Color.FromArgb(150, 51, 65, 85)
         );
 
     public static Brush InputBackgroundBrush =>
-        new SolidColorBrush(Dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(255, 255, 255, 255));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 14, 21, 35) : Color.FromArgb(255, 255, 255, 255));
 
     public static Brush InputBorderBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(38, 255, 255, 255) : Color.FromArgb(30, 15, 23, 42)
+            Dark ? Color.FromArgb(52, 64, 84, 118) : Color.FromArgb(30, 15, 23, 42)
         );
 
     public static Brush DividerBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(18, 15, 23, 42)
+            Dark ? Color.FromArgb(38, 72, 91, 126) : Color.FromArgb(18, 15, 23, 42)
         );
 
     public static Brush NavPaneBackground =>
-        new SolidColorBrush(Dark ? Color.FromArgb(255, 10, 17, 28) : Color.FromArgb(255, 243, 247, 252));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 7, 11, 19) : Color.FromArgb(255, 243, 247, 252));
 
     /// <summary>
     /// Title-bar tint. Mostly opaque so a colourful desktop wallpaper cannot
     /// turn the custom caption into a different colour from the nav pane.
     /// </summary>
     public static Brush ChromeBackground =>
-        new SolidColorBrush(Dark ? Color.FromArgb(238, 10, 17, 28) : Color.FromArgb(238, 247, 250, 254));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 7, 11, 19) : Color.FromArgb(238, 247, 250, 254));
 
     public static Brush SuccessSoftBrush =>
         new SolidColorBrush(
@@ -153,9 +169,9 @@ public static class Ui
             // baked into generic.xaml, so overriding only AccentFillColor...
             // leaves the default Windows blue in place.
             var accent = new SolidColorBrush(AccentColor);
-            var accentHover = new SolidColorBrush(Color.FromArgb(255, 94, 234, 212));
-            var accentPressed = new SolidColorBrush(Color.FromArgb(255, 20, 184, 166));
-            var accentDisabled = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
+            var accentHover = new SolidColorBrush(Color.FromArgb(255, 151, 177, 255));
+            var accentPressed = new SolidColorBrush(Color.FromArgb(255, 101, 132, 238));
+            var accentDisabled = new SolidColorBrush(Color.FromArgb(255, 100, 116, 139));
             var accentInk = new SolidColorBrush(AccentInk);
             var transparent = new SolidColorBrush(Colors.Transparent);
             resources["AccentButtonBackground"] = accent;
@@ -295,7 +311,7 @@ public static class Ui
         string title,
         string subtitle,
         FrameworkElement? actions = null,
-        string eyebrow = "WNACG DOWNLOADER"
+        string eyebrow = "MANGA LIBRARY"
     )
     {
         var grid = new Grid
@@ -368,7 +384,7 @@ public static class Ui
         return new Border
         {
             Background = accent ? AccentSoftBrush : CardBackground,
-            BorderBrush = accent ? new SolidColorBrush(Color.FromArgb(60, 45, 212, 191)) : CardBorderBrush,
+            BorderBrush = accent ? new SolidColorBrush(Color.FromArgb(80, 124, 155, 255)) : CardBorderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(20),
             Padding = new Thickness(9, 3, 9, 4),

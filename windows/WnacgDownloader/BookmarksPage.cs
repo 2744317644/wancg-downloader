@@ -7,7 +7,7 @@ using WnacgDownloader.Core;
 
 namespace WnacgDownloader;
 
-public sealed class BookmarksPage : Page
+public sealed class BookmarksPage : Page, ISearchablePage
 {
     private readonly ListView _list = new()
     {
@@ -29,7 +29,7 @@ public sealed class BookmarksPage : Page
 
     private readonly TextBox _pasteBox = Ui.Input("每行一个作品链接");
     private readonly InfoBar _info = Ui.Info();
-    private readonly TextBlock _status = Ui.Secondary("尚未导入书签。", 12);
+    private readonly TextBlock _status = Ui.Secondary("尚未导入收藏。", 12);
     private readonly TextBlock _listCount = Ui.Secondary("0 个作品", 12);
     private readonly ProgressBar _progress = new()
     {
@@ -44,12 +44,13 @@ public sealed class BookmarksPage : Page
     private readonly Button _cancel = Ui.SecondaryButton("停止");
     private readonly Border _listEmpty = Ui.EmptyState(
         "\uE8A4",
-        "还没有书签",
+        "还没有收藏",
         "导入浏览器导出的 HTML，或展开下方粘贴链接。"
     );
 
     private List<BookmarkItem> _items = new();
     private Dictionary<string, BookmarkItem> _displayMap = new();
+    private string _query = "";
     private CancellationTokenSource? _cts;
 
     public BookmarksPage()
@@ -70,9 +71,9 @@ public sealed class BookmarksPage : Page
         stack.Children.Add(
             Ui.PageHeader(
                 "\uE8A4",
-                "书签下载",
-                "导入浏览器书签，或粘贴一批作品链接，然后批量下载。",
-                Ui.Pill("批量模式", accent: true)
+                "收藏",
+                "把浏览器书签或作品链接收进来，批量下载到书架。",
+                Ui.Pill("COLLECTION", accent: true)
             )
         );
         stack.Children.Add(BuildImportCard());
@@ -186,7 +187,7 @@ public sealed class BookmarksPage : Page
         );
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var headerText = new StackPanel { Spacing = 2 };
-        headerText.Children.Add(Ui.Text("书签列表", 17, bold: true));
+        headerText.Children.Add(Ui.Text("收藏列表", 17, bold: true));
         headerText.Children.Add(_status);
         Grid.SetColumn(headerText, 0);
         header.Children.Add(headerText);
@@ -297,17 +298,37 @@ public sealed class BookmarksPage : Page
         Ui.ShowInfo(_info, $"已添加 {parsed.Count} 个链接。", InfoBarSeverity.Success);
     }
 
+    public void ApplySearch(string query)
+    {
+        _query = (query ?? "").Trim();
+        RebuildDisplay();
+    }
+
     private void ApplyItems(List<BookmarkItem> items)
     {
         _items = items;
+        RebuildDisplay();
+    }
+
+    private void RebuildDisplay()
+    {
         _displayMap = new Dictionary<string, BookmarkItem>();
         var displays = new List<string>();
-        foreach (var item in items)
+        var filtered = string.IsNullOrWhiteSpace(_query)
+            ? _items
+            : _items
+                .Where(item =>
+                    item.Display.Contains(_query, StringComparison.OrdinalIgnoreCase)
+                    || item.Aid.Contains(_query, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        var index = 0;
+        foreach (var item in filtered)
         {
+            index++;
             var display = item.Display;
             if (_displayMap.ContainsKey(display))
             {
-                display = $"{display}  (#{items.IndexOf(item) + 1})";
+                display = $"{display}  (#{index})";
             }
 
             _displayMap[display] = item;
@@ -323,13 +344,16 @@ public sealed class BookmarksPage : Page
 
     private void UpdateCounts()
     {
-        _listCount.Text = _items.Count == 0 ? "0 个作品" : $"{_items.Count} 个作品";
-        _listEmpty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var count = _displayMap.Count;
+        _listCount.Text = count == 0
+            ? (_items.Count == 0 ? "0 个作品" : "没有匹配的作品")
+            : $"{count} 个作品";
+        _listEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
         // Let a short bookmark list keep its compact card instead of leaving a
         // large blank area; long lists scroll inside the same card.
-        _listHost.Height = _items.Count == 0
+        _listHost.Height = count == 0
             ? 168
-            : Math.Clamp(_items.Count * 44 + 12, 100, 340);
+            : Math.Clamp(count * 44 + 12, 100, 340);
         _queueCount.Text = _queueHost.Children.Count == 0
             ? "暂无任务"
             : $"{_queueHost.Children.Count} 个任务";

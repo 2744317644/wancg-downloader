@@ -1,28 +1,27 @@
-# wnacg Windows 桌面版（WinUI 3）
+# 漫画库 Windows 桌面版（WinUI 3）
 
-Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），**免安装**（解压后直接运行 `WnacgDownloader.exe`）。
+Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 **下载、阅读、作品库** 一体设计，采用深色 Mono 风格界面。
 
 ## 功能
 
+- **作品库**：自动扫描下载目录，文件夹作品与根目录直接保存的 PDF/ZIP 都会收录；按作品显示封面/格式占位、大小和最近阅读进度；支持分类/时间/排序筛选与全局搜索。
 - **链接下载**：粘贴作品页 / 阅读页链接，解析标题、页数、分类、标签、封面，可先预览再下载。
-- **书签下载**：导入 Chrome / Edge / Firefox 导出的书签 HTML（也支持 `.txt` 链接列表，或直接粘贴多个链接），勾选后批量下载。
-- **漫画预览**：单页 / 双页阅读，页面自动缩放到窗口高度，点击页面左右两侧或「上一页/下一页」切页；图片按需加载并缓存最近 10 页。
+- **分组下载队列**：按「正在下载 / 等待中 / 已完成 / 失败 / 已取消」分组，显示实时进度、速度与保存位置，支持取消和打开文件夹。
+- **阅读**：内置本地图片阅读器，支持点击左右两侧或方向键翻页，自动记录每部作品最后阅读页；下载时也会保存 `cover.jpg` 作为书架封面。
+- **收藏**：导入 Chrome / Edge / Firefox 导出的书签 HTML（也支持 `.txt` 链接列表，或粘贴多个链接），勾选后批量下载。
 - **下载目录**：设置里用文件夹选择器指定；每部作品一个同名文件夹，可选额外打包 ZIP、生成 PDF。
-  - PDF 与 iOS 版排版一致：所有页固定 595pt 宽，页高按图片比例计算，横图/竖图混排时不会出现横版页更宽的问题。
 - **网络模式**（设置里切换）：
   - **系统代理**：使用 Windows 系统代理；
   - **自定义代理端口**：勾选后使用 `127.0.0.1:<端口>`（默认 7890）；
   - **DoH 直连**：通过 DoH（默认 Cloudflare，备用 AliDNS/DoH.pub）解析真实 IP，用原域名做 TLS SNI 直连。
-- **进度队列**：每个下载任务显示进度/速度、可取消、完成后可直接打开文件夹。
-- **现代化界面**：自绘标题栏、薄荷绿主题、渐变背景和卡片式布局，跟随系统浅色/深色模式。
 
 ## 运行
 
 ### 安装版（推荐）
 
-1. 运行 `WnacgDownloader-Setup-1.0.7.exe`；
+1. 运行 `WnacgDownloader-Setup-1.0.8.exe`；
 2. 按向导安装（按用户安装，不需要管理员权限），会创建开始菜单快捷方式，可选桌面图标；
-3. 从开始菜单启动 `wnacg 下载器`；在「设置 → 应用」里可卸载。
+3. 从开始菜单启动 `漫画库`；在「设置 → 应用」里可卸载。
 
 ### 便携版
 
@@ -50,8 +49,6 @@ dotnet publish windows/WnacgDownloader/WnacgDownloader.csproj `
 
 或直接运行 `windows/build.ps1 -Publish`。
 
-发布目录约 215 MB / 328 个文件（自带 .NET 运行时和 Windows App SDK 运行时），zip 约 85 MB。
-
 ### 安装包（Inno Setup 6）
 
 ```powershell
@@ -66,20 +63,24 @@ dotnet publish windows/WnacgDownloader/WnacgDownloader.csproj `
 windows/
   WnacgDownloader/
     App.xaml(.cs)            应用入口
-    MainWindow.cs            NavigationView + 页面切换
-    Ui.cs                    主题、卡片、按钮、空状态等视觉组件
-    DownloadPage.cs          链接解析 / 预览入口 / 下载队列
-    BookmarksPage.cs         书签导入与批量下载
-    PreviewPage.cs           漫画单页/双页阅读（点击左右切页）
+    MainWindow.cs            自定义侧栏 + 标题栏 + 页面切换
+    Ui.cs                    深色主题、卡片、按钮、空状态等视觉组件
+    LibraryPage.cs           作品库（最近阅读 / 全部作品 / 筛选）
+    ReadingPage.cs           阅读记录与继续阅读
+    ReaderPage.cs            本地漫画阅读器
+    DownloadsPage.cs         链接解析 / 预览入口 / 分组下载队列
+    BookmarksPage.cs         收藏导入与批量下载
+    PreviewPage.cs           在线漫画预览
     SettingsPage.cs          目录 / 网络 / 并发设置
-    QueueRow.cs              下载任务行（进度/取消/打开目录）
+    QueueRow.cs              下载任务行（状态/进度/取消/打开目录）
     Core/
+      LibraryStore.cs        作品库扫描与阅读进度
       WnacgClient.cs         HTTP（系统代理/自定义端口/DoH 直连）
       DohResolver.cs         DoH 解析 + TLS 校验
       HtmlParser.cs          正则/编码/文件名工具
       BookmarkParser.cs      书签 HTML / 链接列表解析
-      DownloadService.cs     图片下载 + info.txt + 可选 ZIP/PDF
-      PdfBuilder.cs         极简 PDF 1.4 写入器（JPEG DCTDecode）
+      DownloadService.cs     图片下载 + info.txt + 封面 + 可选 ZIP/PDF
+      PdfBuilder.cs          极简 PDF 1.4 写入器（JPEG DCTDecode）
       SettingsStore.cs       %LOCALAPPDATA%\WnacgDownloader\settings.json
       Models.cs / AppServices.cs
   SmokeTest/                 核心逻辑控制台冒烟测试（不依赖 UI）
@@ -104,5 +105,5 @@ dotnet run --project windows/SmokeTest/SmokeTest.csproj -c Release -- proxy 7890
 
 - PDF 只嵌入 JPEG 原图（不重编码）；阅读页目前都是 JPEG，非 JPEG 页面会跳过并在状态里说明；
 - 部分需要登录的合集/单话内容无法解析（与 Python/iOS 端一致）；
-- Windows App SDK 的 `Frame.Navigate` 在本机 Windows 10 上会崩溃，因此 UI 用 `NavigationView.Content` 直接切换页面，未使用 `Frame`；
+- Windows App SDK 的 `Frame.Navigate` 在本机 Windows 10 上会崩溃，因此 UI 用直接页面切换，未使用 `Frame`；
 - 无自动更新，升级请替换整个目录。

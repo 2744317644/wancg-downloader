@@ -186,7 +186,7 @@ public sealed class SettingsPage : Page
     {
         var stack = new StackPanel { Spacing = 10 };
         stack.Children.Add(
-            CardHeader("\uE946", "关于", "wnacg 下载器 · Windows 桌面版")
+            CardHeader("\uE946", "关于", "漫画库 · Windows 桌面版")
         );
 
         var versionRow = new StackPanel
@@ -196,7 +196,7 @@ public sealed class SettingsPage : Page
             VerticalAlignment = VerticalAlignment.Center,
         };
         versionRow.Children.Add(Ui.Text("版本", 13));
-        versionRow.Children.Add(Ui.Pill("v1.0.7", accent: true));
+        versionRow.Children.Add(Ui.Pill("v1.0.8", accent: true));
         stack.Children.Add(versionRow);
         stack.Children.Add(
             Ui.Secondary("如果下载中途停止或窗口异常，可打开日志查看详细信息。", 12)
