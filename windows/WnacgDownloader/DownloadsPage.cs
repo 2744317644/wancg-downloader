@@ -55,8 +55,7 @@ public sealed class DownloadsPage : Page
             Ui.PageHeader(
                 "\uE896",
                 "下载作品",
-                "粘贴 wnacg 作品链接，解析后可以预览或下载。",
-                Ui.Pill("WINDOWS 桌面版", accent: true)
+                "粘贴 wnacg 作品链接，解析后可以预览或下载。"
             )
         );
         stack.Children.Add(BuildInputCard());

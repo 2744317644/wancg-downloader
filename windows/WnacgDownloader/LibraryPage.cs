@@ -105,8 +105,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             Ui.PageHeader(
                 "\uE8F1",
                 "作品库",
-                "下载、阅读和收藏，都在一个书架里。",
-                Ui.Pill("LIBRARY", accent: true)
+                "下载、阅读和收藏，都在一个书架里。"
             )
         );
 

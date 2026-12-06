@@ -71,8 +71,7 @@ public sealed class BookmarksPage : Page, ISearchablePage
             Ui.PageHeader(
                 "\uE8A4",
                 "收藏",
-                "把浏览器书签或作品链接收进来，批量下载到书架。",
-                Ui.Pill("COLLECTION", accent: true)
+                "把浏览器书签或作品链接收进来，批量下载到书架。"
             )
         );
         stack.Children.Add(BuildImportCard());

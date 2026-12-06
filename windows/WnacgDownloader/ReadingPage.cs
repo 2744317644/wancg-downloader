@@ -31,8 +31,7 @@ public sealed class ReadingPage : Page, ISearchablePage, IRefreshablePage
             Ui.PageHeader(
                 "\uE736",
                 "阅读",
-                "接着上次的进度继续。",
-                Ui.Pill("READING", accent: true)
+                "接着上次的进度继续。"
             )
         );
         content.Children.Add(_heroHost);
