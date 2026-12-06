@@ -18,9 +18,9 @@ namespace WnacgDownloader;
 /// </summary>
 public static class Ui
 {
-    public static readonly Color AccentColor = Color.FromArgb(255, 124, 155, 255);
-    public static readonly Color AccentInk = Color.FromArgb(255, 7, 14, 28);
-    public static readonly Color VioletColor = Color.FromArgb(255, 167, 139, 250);
+    public static readonly Color AccentColor = Color.FromArgb(255, 79, 107, 237);
+    public static readonly Color AccentInk = Color.FromArgb(255, 255, 255, 255);
+    public static readonly Color VioletColor = Color.FromArgb(255, 139, 92, 246);
     private static readonly FontFamily AppFont = new("Segoe UI Variable Text");
 
     private static bool Dark => Application.Current?.RequestedTheme == ApplicationTheme.Dark;
@@ -45,9 +45,9 @@ public static class Ui
             }
             else
             {
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 247, 249, 255), Offset = 0 });
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 241, 245, 254), Offset = 0.52 });
-                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 250, 251, 255), Offset = 1 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 255, 255, 255), Offset = 0 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 252, 253, 255), Offset = 0.55 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 247, 249, 253), Offset = 1 });
             }
 
             return brush;
@@ -56,17 +56,17 @@ public static class Ui
 
     public static Brush CardBackground =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(236, 18, 26, 41) : Color.FromArgb(232, 255, 255, 255)
+            Dark ? Color.FromArgb(236, 18, 26, 41) : Color.FromArgb(255, 255, 255, 255)
         );
 
     public static Brush ElevatedCardBackground =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(250, 24, 34, 53) : Color.FromArgb(252, 255, 255, 255)
+            Dark ? Color.FromArgb(250, 24, 34, 53) : Color.FromArgb(255, 255, 255, 255)
         );
 
     public static Brush CardBorderBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(46, 72, 91, 126) : Color.FromArgb(20, 15, 23, 42)
+            Dark ? Color.FromArgb(46, 72, 91, 126) : Color.FromArgb(255, 225, 233, 245)
         );
 
     public static Brush AccentBrush => new SolidColorBrush(AccentColor);
@@ -87,19 +87,19 @@ public static class Ui
     }
 
     public static Brush AccentTextBrush =>
-        new SolidColorBrush(Dark ? Color.FromArgb(255, 168, 190, 255) : Color.FromArgb(255, 67, 86, 176));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 168, 190, 255) : Color.FromArgb(255, 53, 81, 200));
 
     public static Brush AccentSoftBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(40, 124, 155, 255) : Color.FromArgb(26, 99, 102, 241)
+            Dark ? Color.FromArgb(40, 124, 155, 255) : Color.FromArgb(255, 238, 243, 255)
         );
 
     public static Brush TextPrimaryBrush =>
-        new SolidColorBrush(Dark ? Color.FromArgb(255, 242, 246, 255) : Color.FromArgb(255, 15, 23, 42));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 242, 246, 255) : Color.FromArgb(255, 17, 24, 39));
 
     public static Brush TextSecondaryBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(170, 160, 176, 204) : Color.FromArgb(150, 51, 65, 85)
+            Dark ? Color.FromArgb(170, 160, 176, 204) : Color.FromArgb(255, 100, 116, 139)
         );
 
     public static Brush InputBackgroundBrush =>
@@ -107,23 +107,23 @@ public static class Ui
 
     public static Brush InputBorderBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(52, 64, 84, 118) : Color.FromArgb(30, 15, 23, 42)
+            Dark ? Color.FromArgb(52, 64, 84, 118) : Color.FromArgb(255, 219, 227, 240)
         );
 
     public static Brush DividerBrush =>
         new SolidColorBrush(
-            Dark ? Color.FromArgb(38, 72, 91, 126) : Color.FromArgb(18, 15, 23, 42)
+            Dark ? Color.FromArgb(38, 72, 91, 126) : Color.FromArgb(255, 230, 236, 245)
         );
 
     public static Brush NavPaneBackground =>
-        new SolidColorBrush(Dark ? Color.FromArgb(255, 7, 11, 19) : Color.FromArgb(255, 243, 247, 252));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 7, 11, 19) : Color.FromArgb(255, 247, 249, 253));
 
     /// <summary>
     /// Title-bar tint. Mostly opaque so a colourful desktop wallpaper cannot
     /// turn the custom caption into a different colour from the nav pane.
     /// </summary>
     public static Brush ChromeBackground =>
-        new SolidColorBrush(Dark ? Color.FromArgb(255, 7, 11, 19) : Color.FromArgb(238, 247, 250, 254));
+        new SolidColorBrush(Dark ? Color.FromArgb(255, 7, 11, 19) : Color.FromArgb(255, 255, 255, 255));
 
     public static Brush SuccessSoftBrush =>
         new SolidColorBrush(
@@ -147,20 +147,20 @@ public static class Ui
             resources["SystemAccentColor"] = AccentColor;
             resources["AccentFillColorDefaultBrush"] = AccentBrush;
             resources["AccentFillColorSecondaryBrush"] = new SolidColorBrush(
-                Color.FromArgb(235, 45, 212, 191)
+                Color.FromArgb(235, 91, 124, 250)
             );
             resources["AccentFillColorTertiaryBrush"] = new SolidColorBrush(
-                Color.FromArgb(215, 45, 212, 191)
+                Color.FromArgb(215, 62, 86, 217)
             );
             resources["AccentFillColorDisabledBrush"] = new SolidColorBrush(
-                Color.FromArgb(90, 148, 163, 184)
+                Color.FromArgb(255, 182, 196, 245)
             );
             resources["TextOnAccentFillColorPrimaryBrush"] = new SolidColorBrush(AccentInk);
             resources["TextOnAccentFillColorSecondaryBrush"] = new SolidColorBrush(
-                Color.FromArgb(210, 4, 47, 43)
+                Color.FromArgb(220, 255, 255, 255)
             );
             resources["TextOnAccentFillColorDisabledBrush"] = new SolidColorBrush(
-                Dark ? Color.FromArgb(150, 15, 23, 42) : Color.FromArgb(170, 255, 255, 255)
+                Dark ? Color.FromArgb(150, 15, 23, 42) : Color.FromArgb(210, 255, 255, 255)
             );
             resources["AccentTextFillColorPrimaryBrush"] = AccentTextBrush;
             resources["AccentTextFillColorSecondaryBrush"] = AccentTextBrush;
@@ -169,9 +169,9 @@ public static class Ui
             // baked into generic.xaml, so overriding only AccentFillColor...
             // leaves the default Windows blue in place.
             var accent = new SolidColorBrush(AccentColor);
-            var accentHover = new SolidColorBrush(Color.FromArgb(255, 151, 177, 255));
-            var accentPressed = new SolidColorBrush(Color.FromArgb(255, 101, 132, 238));
-            var accentDisabled = new SolidColorBrush(Color.FromArgb(255, 100, 116, 139));
+            var accentHover = new SolidColorBrush(Color.FromArgb(255, 99, 126, 244));
+            var accentPressed = new SolidColorBrush(Color.FromArgb(255, 61, 84, 211));
+            var accentDisabled = new SolidColorBrush(Color.FromArgb(255, 174, 188, 238));
             var accentInk = new SolidColorBrush(AccentInk);
             var transparent = new SolidColorBrush(Colors.Transparent);
             resources["AccentButtonBackground"] = accent;
@@ -384,7 +384,9 @@ public static class Ui
         return new Border
         {
             Background = accent ? AccentSoftBrush : CardBackground,
-            BorderBrush = accent ? new SolidColorBrush(Color.FromArgb(80, 124, 155, 255)) : CardBorderBrush,
+            BorderBrush = accent
+                ? new SolidColorBrush(Color.FromArgb(80, AccentColor.R, AccentColor.G, AccentColor.B))
+                : CardBorderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(20),
             Padding = new Thickness(9, 3, 9, 4),
@@ -570,7 +572,10 @@ public static class Ui
         bar.IsOpen = true;
     }
 
-    public static async Task<BitmapImage> CreateBitmapAsync(byte[] bytes)
+    public static async Task<BitmapImage> CreateBitmapAsync(
+        byte[] bytes,
+        int decodePixelWidth = 0
+    )
     {
         using var stream = new InMemoryRandomAccessStream();
         using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
@@ -583,6 +588,11 @@ public static class Ui
 
         stream.Seek(0);
         var bitmap = new BitmapImage();
+        if (decodePixelWidth > 0)
+        {
+            bitmap.DecodePixelWidth = decodePixelWidth;
+        }
+
         await bitmap.SetSourceAsync(stream);
         return bitmap;
     }

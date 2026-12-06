@@ -43,8 +43,7 @@ public sealed class DownloadsPage : Page
 
         var page = new Grid
         {
-            MaxWidth = Ui.PageMaxWidth,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(Ui.PagePadding, 24, Ui.PagePadding, 48),
         };
         var stack = new StackPanel

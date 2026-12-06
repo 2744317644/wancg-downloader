@@ -1,6 +1,6 @@
 # 漫画库 Windows 桌面版（WinUI 3）
 
-Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 **下载、阅读、作品库** 一体设计，采用深色 Mono 风格界面。
+Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 **下载、阅读、作品库** 一体设计，采用白色主界面；设置页使用 Windows Community Toolkit `SettingsCard` 组件。
 
 ## 功能
 
@@ -19,7 +19,7 @@ Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 
 
 ### 安装版（推荐）
 
-1. 运行 `WnacgDownloader-Setup-1.0.8.exe`；
+1. 运行 `WnacgDownloader-Setup-1.0.9.exe`；
 2. 按向导安装（按用户安装，不需要管理员权限），会创建开始菜单快捷方式，可选桌面图标；
 3. 从开始菜单启动 `漫画库`；在「设置 → 应用」里可卸载。
 
@@ -64,7 +64,7 @@ windows/
   WnacgDownloader/
     App.xaml(.cs)            应用入口
     MainWindow.cs            自定义侧栏 + 标题栏 + 页面切换
-    Ui.cs                    深色主题、卡片、按钮、空状态等视觉组件
+    Ui.cs                    白色主题、卡片、按钮、空状态等视觉组件
     LibraryPage.cs           作品库（最近阅读 / 全部作品 / 筛选）
     ReadingPage.cs           阅读记录与继续阅读
     ReaderPage.cs            本地漫画阅读器
@@ -75,6 +75,7 @@ windows/
     QueueRow.cs              下载任务行（状态/进度/取消/打开目录）
     Core/
       LibraryStore.cs        作品库扫描与阅读进度
+      CoverCache.cs          PDF/ZIP 首页封面提取与缓存
       WnacgClient.cs         HTTP（系统代理/自定义端口/DoH 直连）
       DohResolver.cs         DoH 解析 + TLS 校验
       HtmlParser.cs          正则/编码/文件名工具

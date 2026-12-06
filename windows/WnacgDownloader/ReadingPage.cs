@@ -65,8 +65,7 @@ public sealed class ReadingPage : Page, ISearchablePage, IRefreshablePage
             Padding = new Thickness(Ui.PagePadding, 10, Ui.PagePadding, 32),
             Content = new Grid
             {
-                MaxWidth = Ui.PageMaxWidth,
-                HorizontalAlignment = HorizontalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 Children = { content },
             },
         };

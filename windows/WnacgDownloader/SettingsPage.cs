@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -55,8 +56,7 @@ public sealed class SettingsPage : Page
 
         var page = new Grid
         {
-            MaxWidth = Ui.PageMaxWidth,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(Ui.PagePadding, 24, Ui.PagePadding, 48),
         };
         var stack = new StackPanel
@@ -104,15 +104,6 @@ public sealed class SettingsPage : Page
 
     private FrameworkElement BuildDirectoryCard()
     {
-        var stack = new StackPanel { Spacing = 12 };
-        stack.Children.Add(
-            CardHeader(
-                "\uE8B7",
-                "下载目录",
-                "每部作品会在这里创建同名文件夹；勾选 ZIP 时还会生成同名 .zip。"
-            )
-        );
-
         var dirRow = new Grid { ColumnSpacing = 8 };
         dirRow.ColumnDefinitions.Add(
             new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
@@ -124,21 +115,19 @@ public sealed class SettingsPage : Page
         Grid.SetColumn(browse, 1);
         dirRow.Children.Add(_dirBox);
         dirRow.Children.Add(browse);
-        stack.Children.Add(dirRow);
 
-        return Ui.Card(stack, 22);
+        return new SettingsCard
+        {
+            Header = "下载目录",
+            Description = "每部作品会在这里创建同名文件夹；勾选 ZIP 时还会生成同名 .zip。",
+            HeaderIcon = new FontIcon { Glyph = "\uE8B7" },
+            Content = dirRow,
+        };
     }
 
     private FrameworkElement BuildNetworkCard()
     {
         var stack = new StackPanel { Spacing = 12 };
-        stack.Children.Add(
-            CardHeader(
-                "\uE774",
-                "网络",
-                "系统代理使用 Windows 系统代理；DoH 直连通过 DoH 解析真实 IP。"
-            )
-        );
 
         var modeRow = new StackPanel
         {
@@ -158,15 +147,20 @@ public sealed class SettingsPage : Page
         stack.Children.Add(
             Ui.Secondary("地址中的 {host} 会被替换为域名，例如 Cloudflare 或 doh.pub。", 12)
         );
-        return Ui.Card(stack, 22);
+
+        return new SettingsCard
+        {
+            Header = "网络",
+            Description = "系统代理使用 Windows 系统代理；DoH 直连通过 DoH 解析真实 IP。",
+            HeaderIcon = new FontIcon { Glyph = "\uE774" },
+            ContentAlignment = ContentAlignment.Vertical,
+            Content = stack,
+        };
     }
 
     private FrameworkElement BuildDownloadCard()
     {
         var stack = new StackPanel { Spacing = 12 };
-        stack.Children.Add(
-            CardHeader("\uE896", "下载", "并发数越高越快，但站点压力也更大。")
-        );
 
         var concurrencyRow = new StackPanel
         {
@@ -179,15 +173,20 @@ public sealed class SettingsPage : Page
         stack.Children.Add(concurrencyRow);
         stack.Children.Add(_zipBox);
         stack.Children.Add(_pdfBox);
-        return Ui.Card(stack, 22);
+
+        return new SettingsCard
+        {
+            Header = "下载",
+            Description = "并发数越高越快，但站点压力也更大。",
+            HeaderIcon = new FontIcon { Glyph = "\uE896" },
+            ContentAlignment = ContentAlignment.Vertical,
+            Content = stack,
+        };
     }
 
     private FrameworkElement BuildAboutCard()
     {
         var stack = new StackPanel { Spacing = 10 };
-        stack.Children.Add(
-            CardHeader("\uE946", "关于", "漫画库 · Windows 桌面版")
-        );
 
         var versionRow = new StackPanel
         {
@@ -196,7 +195,7 @@ public sealed class SettingsPage : Page
             VerticalAlignment = VerticalAlignment.Center,
         };
         versionRow.Children.Add(Ui.Text("版本", 13));
-        versionRow.Children.Add(Ui.Pill("v1.0.8", accent: true));
+        versionRow.Children.Add(Ui.Pill("v1.0.9", accent: true));
         stack.Children.Add(versionRow);
         stack.Children.Add(
             Ui.Secondary("如果下载中途停止或窗口异常，可打开日志查看详细信息。", 12)
@@ -219,26 +218,14 @@ public sealed class SettingsPage : Page
         buttons.Children.Add(openData);
         stack.Children.Add(buttons);
 
-        return Ui.Card(stack, 22);
-    }
-
-    private Grid CardHeader(string glyph, string title, string description)
-    {
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(
-            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
-        );
-        var badge = Ui.IconBadge(glyph, 36, 16);
-        Grid.SetColumn(badge, 0);
-        grid.Children.Add(badge);
-
-        var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Text(title, 16, bold: true));
-        text.Children.Add(Ui.Secondary(description, 12));
-        Grid.SetColumn(text, 1);
-        grid.Children.Add(text);
-        return grid;
+        return new SettingsCard
+        {
+            Header = "关于",
+            Description = "漫画库 · Windows 桌面版",
+            HeaderIcon = new FontIcon { Glyph = "\uE946" },
+            ContentAlignment = ContentAlignment.Vertical,
+            Content = stack,
+        };
     }
 
     private void OpenPath(string path)

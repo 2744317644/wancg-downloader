@@ -48,6 +48,11 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         HorizontalAlignment = HorizontalAlignment.Stretch,
     };
 
+    private readonly Dictionary<string, List<Image>> _coverTargets = new(
+        StringComparer.OrdinalIgnoreCase
+    );
+    private readonly HashSet<string> _coverLoading = new(StringComparer.OrdinalIgnoreCase);
+
     private List<LibraryItem> _all = new();
     private string _query = "";
     private string _category = "";
@@ -96,8 +101,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             Padding = new Thickness(Ui.PagePadding, 10, Ui.PagePadding, 32),
             Content = new Grid
             {
-                MaxWidth = Ui.PageMaxWidth,
-                HorizontalAlignment = HorizontalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 Children = { content },
             },
         };
@@ -371,7 +375,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             .Where(x => x.HasImages || x.HasPdf)
             .OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue)
             .ThenByDescending(x => x.Modified)
-            .Take(8)
+            .Take(5)
             .ToList();
         _recentTitle.Text = recent.Any(x => x.LastReadAt != null) ? "最近阅读" : "最近添加";
         _recentCard.Visibility = recent.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -385,11 +389,11 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
     {
         var cover = new Border
         {
-            Width = 152,
-            Height = 148,
-            CornerRadius = new CornerRadius(13),
+            Width = 136,
+            Height = 182,
+            CornerRadius = new CornerRadius(12),
             Background = Ui.AccentSoftBrush,
-            Child = BuildCoverImage(item, 152, 148),
+            Child = BuildCoverImage(item, 136, 182),
         };
         var title = Ui.Text(item.Title, 13, bold: true);
         title.MaxLines = 2;
@@ -400,7 +404,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         );
         meta.MaxLines = 1;
         meta.TextTrimming = TextTrimming.CharacterEllipsis;
-        var stack = new StackPanel { Spacing = 6, Width = 168 };
+        var stack = new StackPanel { Spacing = 6, Width = 136 };
         stack.Children.Add(cover);
         stack.Children.Add(title);
         stack.Children.Add(meta);
@@ -408,6 +412,9 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         var button = new Button
         {
             Content = stack,
+            Width = 136,
+            MinWidth = 136,
+            MaxWidth = 136,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
             Padding = new Thickness(0),
@@ -425,7 +432,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         var icon = new FontIcon
         {
             Glyph = item.HasImages ? "\uE736" : "\uE8A5",
-            FontSize = Math.Max(20, height * 0.24),
+            FontSize = Math.Max(20, height * 0.2),
             Foreground = Ui.AccentTextBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -435,7 +442,9 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         var kind = item.HasPdf ? "PDF" : item.HasZip ? "ZIP" : "图片";
         var badge = new Border
         {
-            Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(28, 124, 155, 255)),
+            Background = new SolidColorBrush(
+                Microsoft.UI.ColorHelper.FromArgb(170, 255, 255, 255)
+            ),
             CornerRadius = new CornerRadius(5),
             Padding = new Thickness(6, 2, 6, 2),
             Margin = new Thickness(0, 0, 0, 9),
@@ -451,10 +460,86 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         };
         grid.Children.Add(badge);
 
-        var image = new Image { Stretch = Stretch.UniformToFill };
+        var image = new Image
+        {
+            Stretch = Stretch.UniformToFill,
+            Opacity = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
         grid.Children.Add(image);
-        _ = LoadCoverAsync(image, item.CoverPath);
+
+        var key = item.StateKey;
+        if (!_coverTargets.TryGetValue(key, out var targets))
+        {
+            targets = new List<Image>();
+            _coverTargets[key] = targets;
+        }
+
+        targets.Add(image);
+        if (!string.IsNullOrWhiteSpace(item.CoverPath) && File.Exists(item.CoverPath))
+        {
+            _ = LoadCoverAsync(image, item.CoverPath, 320);
+        }
+        else
+        {
+            _ = EnsureCoverAsync(item);
+        }
+
         return grid;
+    }
+
+    private async Task EnsureCoverAsync(LibraryItem item)
+    {
+        var key = item.StateKey;
+        if (!_coverLoading.Add(key))
+        {
+            return;
+        }
+
+        try
+        {
+            var path = await Task.Run(() => CoverCache.GetOrCreateAsync(item));
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
+
+            await ApplyCoverAsync(key, path);
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.Exception("library-cover", ex);
+        }
+        finally
+        {
+            _coverLoading.Remove(key);
+        }
+    }
+
+    private async Task ApplyCoverAsync(string key, string path)
+    {
+        if (!_coverTargets.TryGetValue(key, out var targets) || targets.Count == 0)
+        {
+            return;
+        }
+
+        var bytes = await File.ReadAllBytesAsync(path);
+        await Ui.OnUIAsync(async () =>
+        {
+            foreach (var image in targets)
+            {
+                try
+                {
+                    image.Source = await Ui.CreateBitmapAsync(bytes, 320);
+                    image.Opacity = 1;
+                }
+                catch
+                {
+                    // One broken cover should not stop the rest.
+                }
+            }
+        });
     }
 
     private void BuildList(List<LibraryItem> items)
@@ -551,7 +636,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         }
     }
 
-    private async Task LoadCoverAsync(Image image, string? path)
+    private async Task LoadCoverAsync(Image image, string? path, int decodeWidth = 0)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
@@ -561,11 +646,12 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         try
         {
             var bytes = await File.ReadAllBytesAsync(path);
-            image.Source = await Ui.CreateBitmapAsync(bytes);
+            image.Source = await Ui.CreateBitmapAsync(bytes, decodeWidth);
+            image.Opacity = 1;
         }
         catch
         {
-            // Missing/broken cover keeps the gradient placeholder.
+            // Missing/broken cover keeps the placeholder.
         }
     }
 
