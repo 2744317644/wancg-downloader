@@ -32,6 +32,9 @@ public sealed class AppSettings
     public bool CreateZip { get; set; } = true;
 
     public bool CreatePdf { get; set; } = true;
+
+    /// <summary>Last used view mode for the library work list.</summary>
+    public bool LibraryGridView { get; set; }
 }
 
 public sealed class AlbumPreview

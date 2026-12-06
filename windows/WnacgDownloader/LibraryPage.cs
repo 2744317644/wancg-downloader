@@ -80,6 +80,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
     public LibraryPage()
     {
+        _gridView = AppServices.Instance.Settings.LibraryGridView;
         var page = new Grid
         {
             RowSpacing = 22,
@@ -286,7 +287,14 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
     private void SetGridView(bool grid)
     {
+        if (_gridView == grid)
+        {
+            return;
+        }
+
         _gridView = grid;
+        AppServices.Instance.Settings.LibraryGridView = grid;
+        SettingsStore.Save(AppServices.Instance.Settings);
         UpdateViewSwitch();
         BuildList(_visible);
     }
