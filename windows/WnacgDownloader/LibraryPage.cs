@@ -350,7 +350,11 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             OpenFolder(SettingsStore.Expand(AppServices.Instance.Settings.DownloadDirectory));
         stack.Children.Add(openDir);
 
-        return Ui.Card(stack, 20, elevated: true);
+        var card = Ui.Card(stack, 20, elevated: true);
+        // Keep the filter panel at its natural height instead of stretching
+        // a tall empty card down the whole column.
+        card.VerticalAlignment = VerticalAlignment.Top;
+        return card;
     }
 
     private static void AddStat(Grid grid, int column, string label, TextBlock value)
