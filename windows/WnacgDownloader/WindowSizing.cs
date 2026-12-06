@@ -91,6 +91,16 @@ internal static class WindowSizing
 
     private static int MinHeight(IntPtr hwnd) => ScaleForDpi(hwnd, MinHeightDips);
 
+    public static int MinWidthPixels(IntPtr hwnd) => MinWidth(hwnd);
+
+    public static int MinHeightPixels(IntPtr hwnd) => MinHeight(hwnd);
+
+    public static double DpiScale(IntPtr hwnd)
+    {
+        var dpi = GetDpiForWindow(hwnd);
+        return dpi == 0 ? 1.0 : dpi / 96.0;
+    }
+
     private static int ScaleForDpi(IntPtr hwnd, int dips)
     {
         var dpi = GetDpiForWindow(hwnd);

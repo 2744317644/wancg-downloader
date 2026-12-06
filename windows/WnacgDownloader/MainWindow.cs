@@ -61,7 +61,7 @@ public sealed class MainWindow : Window
         {
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             WindowSizing.Apply(hwnd);
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 960));
+            ResizeInitial(hwnd);
             Activated += (_, _) =>
             {
                 if (_didInitialResize)
@@ -70,18 +70,7 @@ public sealed class MainWindow : Window
                 }
 
                 _didInitialResize = true;
-                try
-                {
-                    var size = AppWindow.Size;
-                    if (size.Width < 1120 || size.Height < 720)
-                    {
-                        AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 960));
-                    }
-                }
-                catch
-                {
-                    // Window sizing is best-effort.
-                }
+                ResizeInitial(hwnd);
             };
         }
         catch
@@ -144,6 +133,41 @@ public sealed class MainWindow : Window
     }
 
     private Page? CurrentPage => _pageHost.Children.FirstOrDefault() as Page;
+
+    /// <summary>
+    /// The default 1440x960 is expressed in DIPs; AppWindow.Resize expects
+    /// physical pixels. Without scaling, a 150% display would open the window
+    /// at 960x640 logical pixels — below the minimum the shell can lay out.
+    /// </summary>
+    private void ResizeInitial(IntPtr hwnd)
+    {
+        try
+        {
+            var scale = WindowSizing.DpiScale(hwnd);
+            var work = Microsoft.UI.Windowing.DisplayArea
+                .GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
+                .WorkArea;
+            var minWidth = WindowSizing.MinWidthPixels(hwnd);
+            var minHeight = WindowSizing.MinHeightPixels(hwnd);
+            var width = Math.Max(
+                minWidth,
+                Math.Min((int)Math.Round(1440 * scale), work.Width - 48)
+            );
+            var height = Math.Max(
+                minHeight,
+                Math.Min((int)Math.Round(960 * scale), work.Height - 48)
+            );
+            var current = AppWindow.Size;
+            if (current.Width != width || current.Height != height)
+            {
+                AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
+            }
+        }
+        catch
+        {
+            // Window sizing is best-effort.
+        }
+    }
 
     private Border BuildRail()
     {
@@ -255,10 +279,19 @@ public sealed class MainWindow : Window
         _topBar.Padding = new Thickness(28, 14, 28, 10);
         _topBar.ColumnSpacing = 12;
         _topBar.ColumnDefinitions.Add(
-            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star),
+                // A 1300px-wide search field on a maximized window reads as an
+                // empty sheet; cap the field and keep the action buttons near it.
+                MaxWidth = 920,
+            }
         );
         _topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _topBar.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
 
         _searchBox.PlaceholderText = "搜索作品、文件夹…";
         _searchBox.QueryIcon = new SymbolIcon(Symbol.Find);

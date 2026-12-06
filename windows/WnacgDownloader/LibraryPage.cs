@@ -60,11 +60,19 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
     private string _category = "";
     private bool _loading;
     private bool _updatingFilters;
+    private int _recentColumns = 4;
 
     public LibraryPage()
     {
-        var content = new StackPanel { Spacing = 22 };
-        content.Children.Add(
+        var page = new Grid
+        {
+            RowSpacing = 22,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        page.Children.Add(
             Ui.PageHeader(
                 "\uE8F1",
                 "作品库",
@@ -72,7 +80,13 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
                 Ui.Pill("LIBRARY", accent: true)
             )
         );
-        var body = new Grid { ColumnSpacing = 22 };
+
+        var body = new Grid
+        {
+            ColumnSpacing = 22,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
         body.ColumnDefinitions.Add(
             new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
         );
@@ -82,30 +96,45 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         {
             Spacing = 22,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 0, 0, 24),
         };
         _recentSection = BuildRecentSection();
         left.Children.Add(_recentSection);
         left.Children.Add(BuildListSection());
 
-        var filters = BuildFilterPanel();
-        Grid.SetColumn(left, 0);
-        Grid.SetColumn(filters, 1);
-        body.Children.Add(left);
-        body.Children.Add(filters);
-        content.Children.Add(body);
-
-        Content = new ScrollViewer
+        // The work list scrolls on its own so the page header and the filter
+        // panel stay visible while the user browses a long library.
+        var listScroll = new ScrollViewer
         {
+            Content = left,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            Padding = new Thickness(0, 0, 4, 0),
+        };
+        Grid.SetColumn(listScroll, 0);
+        body.Children.Add(listScroll);
+
+        var filterScroll = new ScrollViewer
+        {
+            Content = BuildFilterPanel(),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top,
+        };
+        Grid.SetColumn(filterScroll, 1);
+        body.Children.Add(filterScroll);
+
+        Grid.SetRow(body, 1);
+        page.Children.Add(body);
+
+        Content = new Grid
+        {
             Background = Ui.PageBackground,
-            Padding = new Thickness(Ui.PagePadding, 10, Ui.PagePadding, 32),
-            Content = new Grid
-            {
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Children = { content },
-            },
+            Padding = new Thickness(Ui.PagePadding, 10, Ui.PagePadding, 28),
+            Children = { page },
         };
 
         _categoryBox.SelectionChanged += (_, _) =>
@@ -152,6 +181,22 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             ItemsJustification = UniformGridLayoutItemsJustification.Start,
         };
         _recentHost.ItemTemplate = new RecentCardFactory(BuildRecentCard);
+        _recentHost.SizeChanged += (_, e) =>
+        {
+            // Pick just enough cards to fill one row. A hard-coded count
+            // leaves an orphan card on narrower windows and wastes space on
+            // very wide ones.
+            var columns = Math.Clamp(
+                (int)Math.Floor((e.NewSize.Width + 14) / (148 + 14)),
+                3,
+                6
+            );
+            if (columns != _recentColumns)
+            {
+                _recentColumns = columns;
+                BuildRecent();
+            }
+        };
         _recentCard.Child = _recentHost;
         _recentCard.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _recentCard.BorderThickness = new Thickness(0);
@@ -360,7 +405,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         BuildStats();
 
         _count.Text = $"{items.Count} 部作品";
-        _status.Text = _all.Count == 0 ? "下载完成后会自动收录。" : $"共 {_all.Count} 部作品";
+        _status.Text = _all.Count == 0 ? "下载完成后会自动收录。" : "全部保存在本地下载目录。";
         _empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _listHost.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -378,7 +423,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             .Where(x => x.HasImages || x.HasPdf)
             .OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue)
             .ThenByDescending(x => x.Modified)
-            .Take(5)
+            .Take(_recentColumns)
             .ToList();
         _recentTitle.Text = recent.Any(x => x.LastReadAt != null) ? "最近阅读" : "最近添加";
         _recentCard.Visibility = recent.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
