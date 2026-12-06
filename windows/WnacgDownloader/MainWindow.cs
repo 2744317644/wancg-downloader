@@ -236,6 +236,7 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(14),
             Padding = new Thickness(2),
+            UseSystemFocusVisuals = false,
         };
         button.Resources["ButtonBackgroundPointerOver"] = Ui.AccentSoftBrush;
         button.Resources["ButtonBackgroundPressed"] = Ui.AccentSoftBrush;
