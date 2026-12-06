@@ -262,9 +262,11 @@ public sealed class MainWindow : Window
 
         _searchBox.PlaceholderText = "搜索作品、文件夹…";
         _searchBox.QueryIcon = new SymbolIcon(Symbol.Find);
-        _searchBox.MinHeight = 42;
-        _searchBox.Height = 42;
+        // Let AutoSuggestBox measure its native content height. Forcing a
+        // fixed Height clips the placeholder/baseline on some DPI scales.
+        _searchBox.MinHeight = 40;
         _searchBox.FontSize = 13;
+        _searchBox.VerticalContentAlignment = VerticalAlignment.Center;
         _searchBox.Background = Ui.InputBackgroundBrush;
         _searchBox.BorderBrush = Ui.InputBorderBrush;
         _searchBox.BorderThickness = new Thickness(1);
