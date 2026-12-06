@@ -81,6 +81,14 @@ public sealed class LibraryState
     public Dictionary<string, ReadingState> Reading { get; set; } = new();
 }
 
+public sealed class LibraryCache
+{
+    public int Version { get; set; }
+    public string Root { get; set; } = "";
+    public DateTime SavedAt { get; set; }
+    public List<LibraryItem> Items { get; set; } = new();
+}
+
 public static class LibraryStore
 {
     private static readonly string StateDirectory = Path.Combine(
@@ -89,6 +97,8 @@ public static class LibraryStore
     );
 
     private static readonly string StatePath = Path.Combine(StateDirectory, "library.json");
+    private static readonly string CachePath = Path.Combine(StateDirectory, "library-cache.json");
+    private const int CacheVersion = 1;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -277,10 +287,68 @@ public static class LibraryStore
             // A root-level file list failure should not hide folder works.
         }
 
-        return items
+        var result = items
             .OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue)
             .ThenByDescending(x => x.Modified)
             .ToList();
+        SaveCache(root, result);
+        return result;
+    }
+
+    /// <summary>Fast startup view of the last complete scan; the caller still rescans.</summary>
+    public static List<LibraryItem> TryLoadCache(AppSettings settings)
+    {
+        try
+        {
+            var root = SettingsStore.Expand(settings.DownloadDirectory);
+            if (!File.Exists(CachePath))
+            {
+                return new List<LibraryItem>();
+            }
+
+            var cache = JsonSerializer.Deserialize<LibraryCache>(
+                File.ReadAllText(CachePath),
+                JsonOptions
+            );
+            if (
+                cache == null
+                || cache.Version != CacheVersion
+                || !string.Equals(
+                    Path.GetFullPath(cache.Root),
+                    Path.GetFullPath(root),
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            {
+                return new List<LibraryItem>();
+            }
+
+            return cache.Items;
+        }
+        catch
+        {
+            return new List<LibraryItem>();
+        }
+    }
+
+    private static void SaveCache(string root, List<LibraryItem> items)
+    {
+        try
+        {
+            Directory.CreateDirectory(StateDirectory);
+            var cache = new LibraryCache
+            {
+                Version = CacheVersion,
+                Root = root,
+                SavedAt = DateTime.UtcNow,
+                Items = items,
+            };
+            File.WriteAllText(CachePath, JsonSerializer.Serialize(cache, JsonOptions));
+        }
+        catch
+        {
+            // The cache only affects startup speed; scanning still produces the truth.
+        }
     }
 
     public static ReadingState? GetReading(string folder)

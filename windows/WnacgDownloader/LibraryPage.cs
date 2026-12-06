@@ -13,7 +13,7 @@ namespace WnacgDownloader;
 /// <summary>The local collection: downloaded works, covers and reading progress.</summary>
 public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 {
-    private readonly ItemsRepeater _recentHost = new();
+    private Grid _recentHost = new();
     private readonly StackPanel _listHost = new() { Spacing = 10 };
     private readonly ToggleButton _listViewButton = new()
     {
@@ -204,18 +204,11 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         header.Children.Add(allButton);
         stack.Children.Add(header);
 
-        _recentHost.MinHeight = 10;
-        _recentHost.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _recentHost.Layout = new UniformGridLayout
-        {
-            MinItemWidth = 148,
-            MinItemHeight = 270,
-            MinColumnSpacing = 14,
-            MinRowSpacing = 14,
-            ItemsJustification = UniformGridLayoutItemsJustification.Start,
-        };
-        _recentHost.ItemTemplate = new RecentCardFactory(BuildRecentCard);
-        _recentHost.SizeChanged += (_, e) =>
+        _recentHost = CreateRecentHost();
+        _recentCard.Child = _recentHost;
+        _recentCard.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        _recentCard.BorderThickness = new Thickness(0);
+        _recentCard.SizeChanged += (_, e) =>
         {
             // Pick just enough cards to fill one row. A hard-coded count
             // leaves an orphan card on narrower windows and wastes space on
@@ -231,11 +224,18 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
                 BuildRecent();
             }
         };
-        _recentCard.Child = _recentHost;
-        _recentCard.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        _recentCard.BorderThickness = new Thickness(0);
         stack.Children.Add(_recentCard);
         return stack;
+    }
+
+    private Grid CreateRecentHost()
+    {
+        return new Grid
+        {
+            MinHeight = 10,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ColumnSpacing = 14,
+        };
     }
 
     private FrameworkElement BuildListSection()
@@ -420,13 +420,32 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         var stopwatch = Stopwatch.StartNew();
         try
         {
-            var items = await LibraryStore.ScanAsync(AppServices.Instance.Settings);
+            var settings = AppServices.Instance.Settings;
+            var cached = LibraryStore.TryLoadCache(settings);
+            if (cached.Count > 0)
+            {
+                _all = cached;
+                PopulateCategories();
+                ApplyFilters();
+                _status.Text = "正在检查作品更新…";
+            }
+
+            var items = await LibraryStore.ScanAsync(settings);
+            var changed =
+                items.Count != _all.Count
+                || !items
+                    .Select(x => x.StateKey)
+                    .SequenceEqual(_all.Select(x => x.StateKey), StringComparer.OrdinalIgnoreCase);
             _all = items;
-            PopulateCategories();
-            ApplyFilters();
+            if (changed || cached.Count == 0)
+            {
+                PopulateCategories();
+                ApplyFilters();
+            }
+
             AppDiagnostics.Log(
                 "library",
-                $"scan {items.Count} items in {stopwatch.ElapsedMilliseconds}ms"
+                $"scan {items.Count} items in {stopwatch.ElapsedMilliseconds}ms cached={cached.Count} changed={changed}"
             );
         }
         catch (Exception ex)
@@ -551,7 +570,18 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             .ToList();
         _recentTitle.Text = recent.Any(x => x.LastReadAt != null) ? "最近阅读" : "最近添加";
         _recentCard.Visibility = recent.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _recentHost.ItemsSource = recent;
+        var host = CreateRecentHost();
+        for (var i = 0; i < recent.Count; i++)
+        {
+            host.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            );
+            var card = BuildRecentCard(recent[i]);
+            Grid.SetColumn(card, i);
+            host.Children.Add(card);
+        }
+        _recentHost = host;
+        _recentCard.Child = _recentHost;
     }
 
     private FrameworkElement BuildRecentCard(LibraryItem item) => BuildCard(item, 136);
