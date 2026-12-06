@@ -157,10 +157,20 @@ public sealed class MainWindow : Window
                 minHeight,
                 Math.Min((int)Math.Round(960 * scale), work.Height - 48)
             );
-            var current = AppWindow.Size;
-            if (current.Width != width || current.Height != height)
+            // Centre the initial window inside the work area. Resizing alone
+            // can leave the window partly under the taskbar or off-screen at
+            // 150% scaling, which also makes the bottom of the rail unreachable.
+            var x = work.X + Math.Max(0, (work.Width - width) / 2);
+            var y = work.Y + Math.Max(0, (work.Height - height) / 2);
+            var current = AppWindow.Position;
+            if (
+                AppWindow.Size.Width != width
+                || AppWindow.Size.Height != height
+                || current.X != x
+                || current.Y != y
+            )
             {
-                AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
+                AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
             }
         }
         catch

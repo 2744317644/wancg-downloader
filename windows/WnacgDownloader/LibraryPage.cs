@@ -2,7 +2,9 @@ using System.Diagnostics;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using WnacgDownloader.Core;
 
@@ -13,6 +15,20 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 {
     private readonly ItemsRepeater _recentHost = new();
     private readonly StackPanel _listHost = new() { Spacing = 10 };
+    private readonly ToggleButton _listViewButton = new()
+    {
+        Content = "列表",
+        IsChecked = true,
+        MinWidth = 54,
+    };
+    private readonly ToggleButton _gridViewButton = new()
+    {
+        Content = "网格",
+        IsChecked = false,
+        MinWidth = 54,
+    };
+    private List<LibraryItem> _visible = new();
+    private bool _gridView;
     private readonly StackPanel _filterCategories = new() { Spacing = 8 };
     private readonly TextBlock _count = Ui.Secondary("0 部作品", 12);
     private readonly TextBlock _status = Ui.Secondary("正在扫描下载目录…", 12);
@@ -111,7 +127,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top,
-            Padding = new Thickness(0, 0, 4, 0),
+            Padding = new Thickness(0, 0, 18, 0),
         };
         Grid.SetColumn(listScroll, 0);
         body.Children.Add(listScroll);
@@ -123,6 +139,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top,
+            Padding = new Thickness(0, 0, 14, 0),
         };
         Grid.SetColumn(filterScroll, 1);
         body.Children.Add(filterScroll);
@@ -147,6 +164,11 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         };
         _timeBox.SelectionChanged += (_, _) => ApplyFilters();
         _sortBox.SelectionChanged += (_, _) => ApplyFilters();
+        _listViewButton.Click += (_, _) => SetGridView(false);
+        _gridViewButton.Click += (_, _) => SetGridView(true);
+        AutomationProperties.SetName(_listViewButton, "列表视图");
+        AutomationProperties.SetName(_gridViewButton, "网格视图");
+        UpdateViewSwitch();
 
         _ = RefreshAsync();
     }
@@ -212,18 +234,82 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
         );
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var titleStack = new StackPanel { Spacing = 2 };
         titleStack.Children.Add(Ui.Text("全部作品", 19, bold: true));
         titleStack.Children.Add(_status);
         Grid.SetColumn(titleStack, 0);
         header.Children.Add(titleStack);
+        var viewSwitch = BuildViewSwitch();
+        Grid.SetColumn(viewSwitch, 1);
+        header.Children.Add(viewSwitch);
         _count.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(_count, 1);
+        _count.Margin = new Thickness(12, 0, 0, 0);
+        Grid.SetColumn(_count, 2);
         header.Children.Add(_count);
         stack.Children.Add(header);
         stack.Children.Add(_listHost);
         stack.Children.Add(_empty);
         return stack;
+    }
+
+    private FrameworkElement BuildViewSwitch()
+    {
+        StyleViewButton(_listViewButton);
+        StyleViewButton(_gridViewButton);
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Children = { _listViewButton, _gridViewButton },
+        };
+        var border = new Border
+        {
+            Background = Ui.InputBackgroundBrush,
+            BorderBrush = Ui.InputBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = row,
+        };
+        AutomationProperties.SetName(border, "作品视图");
+        return border;
+    }
+
+    private static void StyleViewButton(ToggleButton button)
+    {
+        button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        button.BorderThickness = new Thickness(0);
+        button.CornerRadius = new CornerRadius(8);
+        button.Padding = new Thickness(12, 5, 12, 5);
+        button.FontSize = 12;
+        button.VerticalAlignment = VerticalAlignment.Center;
+    }
+
+    private void SetGridView(bool grid)
+    {
+        _gridView = grid;
+        UpdateViewSwitch();
+        BuildList(_visible);
+    }
+
+    private void UpdateViewSwitch()
+    {
+        _listViewButton.IsChecked = !_gridView;
+        _gridViewButton.IsChecked = _gridView;
+        _listViewButton.Background = _gridView
+            ? new SolidColorBrush(Microsoft.UI.Colors.Transparent)
+            : Ui.AccentBrush;
+        _gridViewButton.Background = _gridView
+            ? Ui.AccentBrush
+            : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        _listViewButton.Foreground = _gridView
+            ? Ui.TextSecondaryBrush
+            : new SolidColorBrush(Microsoft.UI.Colors.White);
+        _gridViewButton.Foreground = _gridView
+            ? new SolidColorBrush(Microsoft.UI.Colors.White)
+            : Ui.TextSecondaryBrush;
     }
 
     private FrameworkElement BuildFilterPanel()
@@ -430,15 +516,20 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         _recentHost.ItemsSource = recent;
     }
 
-    private FrameworkElement BuildRecentCard(LibraryItem item)
+    private FrameworkElement BuildRecentCard(LibraryItem item) => BuildCard(item, 136);
+
+    private FrameworkElement BuildGridCard(LibraryItem item) => BuildCard(item, 148);
+
+    private FrameworkElement BuildCard(LibraryItem item, double width)
     {
+        var height = Math.Round(width * 1.338);
         var cover = new Border
         {
-            Width = 136,
-            Height = 182,
+            Width = width,
+            Height = height,
             CornerRadius = new CornerRadius(12),
             Background = Ui.AccentSoftBrush,
-            Child = BuildCoverImage(item, 136, 182),
+            Child = BuildCoverImage(item, width, height),
         };
         var title = Ui.Text(item.Title, 13, bold: true);
         title.MaxLines = 2;
@@ -449,7 +540,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         );
         meta.MaxLines = 1;
         meta.TextTrimming = TextTrimming.CharacterEllipsis;
-        var stack = new StackPanel { Spacing = 6, Width = 136 };
+        var stack = new StackPanel { Spacing = 6, Width = width };
         stack.Children.Add(cover);
         stack.Children.Add(title);
         stack.Children.Add(meta);
@@ -457,9 +548,9 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         var button = new Button
         {
             Content = stack,
-            Width = 136,
-            MinWidth = 136,
-            MaxWidth = 136,
+            Width = width,
+            MinWidth = width,
+            MaxWidth = width,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
             Padding = new Thickness(0),
@@ -603,7 +694,30 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
     private void BuildList(List<LibraryItem> items)
     {
+        _visible = items;
         _listHost.Children.Clear();
+        if (_gridView)
+        {
+            _listHost.Spacing = 0;
+            var grid = new ItemsRepeater
+            {
+                ItemsSource = items,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                ItemTemplate = new RecentCardFactory(BuildGridCard),
+                Layout = new UniformGridLayout
+                {
+                    MinItemWidth = 148,
+                    MinItemHeight = 280,
+                    MinColumnSpacing = 14,
+                    MinRowSpacing = 16,
+                    ItemsJustification = UniformGridLayoutItemsJustification.Start,
+                },
+            };
+            _listHost.Children.Add(grid);
+            return;
+        }
+
+        _listHost.Spacing = 10;
         foreach (var item in items)
         {
             _listHost.Children.Add(BuildRow(item));
