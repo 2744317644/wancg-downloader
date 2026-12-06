@@ -118,8 +118,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         left.Children.Add(_recentSection);
         left.Children.Add(BuildListSection());
 
-        // The work list scrolls on its own so the page header and the filter
-        // panel stay visible while the user browses a long library.
+        // The library column scrolls as one page; the filter panel stays put.
         var listScroll = new ScrollViewer
         {
             Content = left,
@@ -375,7 +374,13 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
     public void ApplySearch(string query)
     {
-        _query = query ?? "";
+        query ??= "";
+        if (string.Equals(query, _query, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _query = query;
         ApplyFilters();
     }
 
@@ -493,9 +498,11 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         }
 
         var items = query.ToList();
+        var buildWatch = Stopwatch.StartNew();
         BuildRecent();
         BuildList(items);
         BuildStats();
+        AppDiagnostics.Log("library", $"build {items.Count} cards in {buildWatch.ElapsedMilliseconds}ms");
 
         _count.Text = $"{items.Count} 部作品";
         _status.Text = _all.Count == 0 ? "下载完成后会自动收录。" : "全部保存在本地下载目录。";

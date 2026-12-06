@@ -17,6 +17,7 @@ public sealed class MainWindow : Window
     private readonly StackPanel _railItems = new() { Spacing = 6 };
     private readonly List<RailEntry> _rail = new();
     private readonly Dictionary<string, Page> _pages = new();
+    private FrameworkElement? _transientPage;
 
     private LibraryPage? _libraryPage;
     private DownloadsPage? _downloadsPage;
@@ -405,6 +406,7 @@ public sealed class MainWindow : Window
 
     public void NavigateTo(string tag)
     {
+        var navWatch = System.Diagnostics.Stopwatch.StartNew();
         _returnTag = null;
         _currentTag = tag;
 
@@ -423,9 +425,11 @@ public sealed class MainWindow : Window
 
         var isNewPage = !_pages.ContainsKey(tag);
         var page = GetOrCreatePage(tag);
-        _pageHost.Children.Clear();
-        _pageHost.Children.Add(page);
-        page.UpdateLayout();
+        ShowCachedPage(page);
+        if (isNewPage)
+        {
+            page.UpdateLayout();
+        }
         ResetScroll(page);
 
         foreach (var entry in _rail)
@@ -448,6 +452,51 @@ public sealed class MainWindow : Window
         {
             _ = refreshable.RefreshAsync();
         }
+
+        AppDiagnostics.Log("nav", $"{tag} {navWatch.ElapsedMilliseconds}ms new={isNewPage}");
+    }
+
+    private void ShowCachedPage(Page page)
+    {
+        if (_transientPage != null)
+        {
+            _pageHost.Children.Remove(_transientPage);
+            _transientPage = null;
+        }
+
+        if (!_pageHost.Children.Contains(page))
+        {
+            _pageHost.Children.Add(page);
+        }
+
+        foreach (var child in _pageHost.Children)
+        {
+            if (child is UIElement element)
+            {
+                element.Visibility = ReferenceEquals(child, page)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void ShowTransientPage(FrameworkElement page)
+    {
+        if (_transientPage != null)
+        {
+            _pageHost.Children.Remove(_transientPage);
+        }
+
+        foreach (var child in _pageHost.Children)
+        {
+            if (child is UIElement element)
+            {
+                element.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        _transientPage = page;
+        _pageHost.Children.Add(page);
     }
 
     private Page GetOrCreatePage(string tag)
@@ -484,8 +533,7 @@ public sealed class MainWindow : Window
         _returnTag = _currentTag;
         _topBar.Visibility = Visibility.Collapsed;
         var reader = new PreviewPage(album, () => NavigateTo(_returnTag ?? "library"));
-        _pageHost.Children.Clear();
-        _pageHost.Children.Add(reader);
+        ShowTransientPage(reader);
     }
 
     public void OpenReader(LibraryItem item)
@@ -493,8 +541,7 @@ public sealed class MainWindow : Window
         _returnTag = _currentTag;
         _topBar.Visibility = Visibility.Collapsed;
         var reader = new ReaderPage(item, () => NavigateTo(_returnTag ?? "library"));
-        _pageHost.Children.Clear();
-        _pageHost.Children.Add(reader);
+        ShowTransientPage(reader);
     }
 
     private static void ResetScroll(DependencyObject root)
