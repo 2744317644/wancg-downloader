@@ -1,10 +1,10 @@
 ; 漫画库 Windows installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=1.0.17 wnacg.iss
+; Build: ISCC.exe /DMyAppVersion=1.0.18 wnacg.iss
 ; Expects the published app in ..\dist\WnacgDownloader-win-x64\
 
 #define MyAppName "漫画库"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.17"
+  #define MyAppVersion "1.0.18"
 #endif
 #define MyAppPublisher "wnacg"
 #define MyAppExeName "WnacgDownloader.exe"

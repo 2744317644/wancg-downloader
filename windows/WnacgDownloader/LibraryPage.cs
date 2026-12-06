@@ -17,15 +17,27 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
     private readonly StackPanel _listHost = new() { Spacing = 10 };
     private readonly ToggleButton _listViewButton = new()
     {
-        Content = "列表",
+        Content = new FontIcon
+        {
+            Glyph = "\uE8FD",
+            FontSize = 14,
+        },
         IsChecked = true,
-        MinWidth = 54,
+        Width = 36,
+        Height = 30,
+        Padding = new Thickness(0),
     };
     private readonly ToggleButton _gridViewButton = new()
     {
-        Content = "网格",
+        Content = new FontIcon
+        {
+            Glyph = "\uF0E2",
+            FontSize = 14,
+        },
         IsChecked = false,
-        MinWidth = 54,
+        Width = 36,
+        Height = 30,
+        Padding = new Thickness(0),
     };
     private List<LibraryItem> _visible = new();
     private bool _gridView;
@@ -166,6 +178,8 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         _sortBox.SelectionChanged += (_, _) => ApplyFilters();
         _listViewButton.Click += (_, _) => SetGridView(false);
         _gridViewButton.Click += (_, _) => SetGridView(true);
+        ToolTipService.SetToolTip(_listViewButton, "列表视图");
+        ToolTipService.SetToolTip(_gridViewButton, "网格视图");
         AutomationProperties.SetName(_listViewButton, "列表视图");
         AutomationProperties.SetName(_gridViewButton, "网格视图");
         UpdateViewSwitch();
@@ -280,8 +294,10 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         button.BorderThickness = new Thickness(0);
         button.CornerRadius = new CornerRadius(8);
-        button.Padding = new Thickness(12, 5, 12, 5);
-        button.FontSize = 12;
+        button.Padding = new Thickness(0);
+        button.FontSize = 14;
+        button.Width = 36;
+        button.Height = 30;
         button.VerticalAlignment = VerticalAlignment.Center;
     }
 
