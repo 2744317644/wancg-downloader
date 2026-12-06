@@ -52,11 +52,7 @@ public sealed class DownloadsPage : Page
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         stack.Children.Add(
-            Ui.PageHeader(
-                "\uE896",
-                "下载作品",
-                "粘贴 wnacg 作品链接，解析后可以预览或下载。"
-            )
+            Ui.PageHeader("下载作品")
         );
         stack.Children.Add(BuildInputCard());
         stack.Children.Add(_info);

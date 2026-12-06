@@ -28,11 +28,7 @@ public sealed class ReadingPage : Page, ISearchablePage, IRefreshablePage
     {
         var content = new StackPanel { Spacing = 22 };
         content.Children.Add(
-            Ui.PageHeader(
-                "\uE736",
-                "阅读",
-                "接着上次的进度继续。"
-            )
+            Ui.PageHeader("阅读")
         );
         content.Children.Add(_heroHost);
 

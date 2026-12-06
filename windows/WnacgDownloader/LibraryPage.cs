@@ -102,11 +102,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         page.Children.Add(
-            Ui.PageHeader(
-                "\uE8F1",
-                "作品库",
-                "下载、阅读和收藏，都在一个书架里。"
-            )
+            Ui.PageHeader("作品库")
         );
 
         var body = new Grid

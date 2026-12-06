@@ -306,41 +306,27 @@ public static class Ui
             TextWrapping = TextWrapping.Wrap,
         };
 
-    public static Grid PageHeader(
-        string glyph,
-        string title,
-        string subtitle,
-        FrameworkElement? actions = null,
-        string eyebrow = "YOMIO LIBRARY"
-    )
+    public static Grid PageHeader(string title, FrameworkElement? actions = null)
     {
         var grid = new Grid
         {
             ColumnSpacing = 16,
-            Margin = new Thickness(0, 4, 0, 2),
+            Margin = new Thickness(0, 2, 0, 6),
         };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(
             new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
         );
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var badge = IconBadge(glyph, 50, 22);
-        badge.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetColumn(badge, 0);
-        grid.Children.Add(badge);
-
-        var text = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Eyebrow(eyebrow));
-        text.Children.Add(Text(title, 32, bold: true));
-        text.Children.Add(Secondary(subtitle, 13));
-        Grid.SetColumn(text, 1);
+        var text = Text(title, 24, bold: true);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(text, 0);
         grid.Children.Add(text);
 
         if (actions != null)
         {
             actions.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(actions, 2);
+            Grid.SetColumn(actions, 1);
             grid.Children.Add(actions);
         }
 

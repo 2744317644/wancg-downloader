@@ -65,13 +65,7 @@ public sealed class SettingsPage : Page
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         stack.Children.Add(
-            Ui.PageHeader(
-                "\uE713",
-                "设置",
-                "下载目录、网络与打包方式都在这里配置。",
-                save,
-                "PREFERENCES"
-            )
+            Ui.PageHeader("设置", save)
         );
 
         stack.Children.Add(BuildDirectoryCard());
@@ -195,7 +189,7 @@ public sealed class SettingsPage : Page
             VerticalAlignment = VerticalAlignment.Center,
         };
         versionRow.Children.Add(Ui.Text("版本", 13));
-        versionRow.Children.Add(Ui.Pill("v1.0.21", accent: true));
+        versionRow.Children.Add(Ui.Pill("v1.0.22", accent: true));
         stack.Children.Add(versionRow);
         stack.Children.Add(
             Ui.Secondary("如果下载中途停止或窗口异常，可打开日志查看详细信息。", 12)

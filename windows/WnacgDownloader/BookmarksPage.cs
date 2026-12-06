@@ -68,11 +68,7 @@ public sealed class BookmarksPage : Page, ISearchablePage
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         stack.Children.Add(
-            Ui.PageHeader(
-                "\uE8A4",
-                "收藏",
-                "把浏览器书签或作品链接收进来，批量下载到书架。"
-            )
+            Ui.PageHeader("收藏")
         );
         stack.Children.Add(BuildImportCard());
         stack.Children.Add(BuildListCard());
