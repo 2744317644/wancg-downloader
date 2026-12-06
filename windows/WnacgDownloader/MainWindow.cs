@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using WnacgDownloader.Core;
 
 namespace WnacgDownloader;
@@ -33,7 +34,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "漫画库";
+        Title = "Yomio";
         AppDiagnostics.Log("app", "MainWindow constructing");
 
         try
@@ -355,23 +356,20 @@ public sealed class MainWindow : Window
             {
                 Width = 24,
                 Height = 24,
-                CornerRadius = new CornerRadius(8),
-                Background = Ui.AccentGradient,
-                Child = new TextBlock
+                CornerRadius = new CornerRadius(7),
+                Background = new ImageBrush
                 {
-                    Text = "漫",
-                    FontSize = 13,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = new SolidColorBrush(Colors.White),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    ImageSource = new BitmapImage(
+                        new Uri("ms-appx:///Assets/app-icon.png")
+                    ),
+                    Stretch = Stretch.UniformToFill,
                 },
             }
         );
         left.Children.Add(
             new TextBlock
             {
-                Text = "漫画库",
+                Text = "Yomio",
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Ui.TextPrimaryBrush,

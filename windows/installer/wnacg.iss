@@ -1,10 +1,10 @@
-; 漫画库 Windows installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=1.0.19 wnacg.iss
+; Yomio Windows installer (Inno Setup 6)
+; Build: ISCC.exe /DMyAppVersion=1.0.20 wnacg.iss
 ; Expects the published app in ..\dist\WnacgDownloader-win-x64\
 
-#define MyAppName "漫画库"
+#define MyAppName "Yomio"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.19"
+  #define MyAppVersion "1.0.20"
 #endif
 #define MyAppPublisher "wnacg"
 #define MyAppExeName "WnacgDownloader.exe"
@@ -15,13 +15,13 @@ AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={localappdata}\Programs\wnacg
-DefaultGroupName=wnacg
+DefaultDirName={localappdata}\Programs\Yomio
+DefaultGroupName=Yomio
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=WnacgDownloader-Setup-{#MyAppVersion}
+OutputBaseFilename=Yomio-Setup-{#MyAppVersion}
 SetupIconFile=..\WnacgDownloader\Assets\app.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -32,7 +32,7 @@ ArchitecturesAllowed=x64compatible
 CloseApplications=yes
 SetupLogging=yes
 VersionInfoVersion={#MyAppVersion}
-VersionInfoDescription=漫画库安装程序
+VersionInfoDescription=Yomio 安装程序
 VersionInfoProductName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
 
@@ -46,8 +46,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\dist\WnacgDownloader-win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\漫画库"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\漫画库"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\Yomio"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\Yomio"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "启动漫画库"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "启动 Yomio"; Flags: nowait postinstall skipifsilent

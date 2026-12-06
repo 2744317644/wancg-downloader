@@ -311,7 +311,7 @@ public static class Ui
         string title,
         string subtitle,
         FrameworkElement? actions = null,
-        string eyebrow = "MANGA LIBRARY"
+        string eyebrow = "YOMIO LIBRARY"
     )
     {
         var grid = new Grid

@@ -1,4 +1,4 @@
-# 漫画库 Windows 桌面版（WinUI 3）
+# Yomio Windows 桌面版（WinUI 3）
 
 Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 **下载、阅读、作品库** 一体设计，采用白色主界面；设置页使用 Windows Community Toolkit `SettingsCard` 组件。
 
@@ -19,13 +19,13 @@ Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 
 
 ### 安装版（推荐）
 
-1. 运行 `WnacgDownloader-Setup-1.0.19.exe`；
+1. 运行 `Yomio-Setup-1.0.20.exe`；
 2. 按向导安装（按用户安装，不需要管理员权限），会创建开始菜单快捷方式，可选桌面图标；
-3. 从开始菜单启动 `漫画库`；在「设置 → 应用」里可卸载。
+3. 从开始菜单启动 `Yomio`；在「设置 → 应用」里可卸载。
 
 ### 便携版
 
-1. 解压 `WnacgDownloader-win-x64.zip`；
+1. 解压 `Yomio-win-x64.zip`；
 2. 运行 `WnacgDownloader.exe`；
 3. 首次启动若出现 SmartScreen，点「更多信息」→「仍要运行」（未签名）。
 
