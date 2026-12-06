@@ -183,41 +183,19 @@ public sealed class MainWindow : Window
     {
         var railRoot = new Grid { Padding = new Thickness(10, 14, 10, 14) };
         railRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        railRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         railRoot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         railRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        var logo = new Border
-        {
-            Width = 48,
-            Height = 48,
-            CornerRadius = new CornerRadius(15),
-            Background = Ui.AccentGradient,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, 18),
-            Child = new TextBlock
-            {
-                Text = "漫",
-                FontSize = 22,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Colors.White),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
-        Grid.SetRow(logo, 0);
-        railRoot.Children.Add(logo);
 
         _railItems.Margin = new Thickness(0, 2, 0, 0);
         AddRailItem("library", "作品库", "\uE8F1");
         AddRailItem("downloads", "下载", "\uE896");
         AddRailItem("reading", "阅读", "\uE736");
         AddRailItem("bookmarks", "收藏", "\uE8A4");
-        Grid.SetRow(_railItems, 1);
+        Grid.SetRow(_railItems, 0);
         railRoot.Children.Add(_railItems);
 
         var settings = BuildRailButton("settings", "设置", "\uE713");
-        Grid.SetRow(settings, 3);
+        Grid.SetRow(settings, 2);
         railRoot.Children.Add(settings);
 
         return new Border
@@ -443,6 +421,7 @@ public sealed class MainWindow : Window
             _ => "搜索作品、文件夹…",
         };
 
+        var isNewPage = !_pages.ContainsKey(tag);
         var page = GetOrCreatePage(tag);
         _pageHost.Children.Clear();
         _pageHost.Children.Add(page);
@@ -465,7 +444,7 @@ public sealed class MainWindow : Window
             searchable.ApplySearch(_searchBox.Text.Trim());
         }
 
-        if (page is IRefreshablePage refreshable && tag is "library" or "reading")
+        if (isNewPage && page is IRefreshablePage refreshable && tag is "library" or "reading")
         {
             _ = refreshable.RefreshAsync();
         }

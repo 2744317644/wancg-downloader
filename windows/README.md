@@ -19,7 +19,7 @@ Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 
 
 ### 安装版（推荐）
 
-1. 运行 `WnacgDownloader-Setup-1.0.14.exe`；
+1. 运行 `WnacgDownloader-Setup-1.0.15.exe`；
 2. 按向导安装（按用户安装，不需要管理员权限），会创建开始菜单快捷方式，可选桌面图标；
 3. 从开始菜单启动 `漫画库`；在「设置 → 应用」里可卸载。
 
@@ -55,7 +55,7 @@ dotnet publish windows/WnacgDownloader/WnacgDownloader.csproj `
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" windows/installer/wnacg.iss
 ```
 
-安装包与 exe 图标来自 iOS App 的 `AppIcon`（1024px PNG → 多尺寸 `windows/WnacgDownloader/Assets/app.ico`）。
+安装包与 exe 图标来自 `windows/WnacgDownloader/Assets/app.ico`（渐变“漫”字图标，多尺寸 256/128/64/48/32/16）。
 
 ## 目录结构
 

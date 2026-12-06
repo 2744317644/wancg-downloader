@@ -169,8 +169,6 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         AutomationProperties.SetName(_listViewButton, "列表视图");
         AutomationProperties.SetName(_gridViewButton, "网格视图");
         UpdateViewSwitch();
-
-        _ = RefreshAsync();
     }
 
     private FrameworkElement BuildRecentSection()
@@ -390,12 +388,17 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
         _loading = true;
         _status.Text = "正在扫描下载目录…";
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             var items = await LibraryStore.ScanAsync(AppServices.Instance.Settings);
             _all = items;
             PopulateCategories();
             ApplyFilters();
+            AppDiagnostics.Log(
+                "library",
+                $"scan {items.Count} items in {stopwatch.ElapsedMilliseconds}ms"
+            );
         }
         catch (Exception ex)
         {

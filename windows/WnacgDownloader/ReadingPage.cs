@@ -69,8 +69,6 @@ public sealed class ReadingPage : Page, ISearchablePage, IRefreshablePage
                 Children = { content },
             },
         };
-
-        _ = RefreshAsync();
     }
 
     public void ApplySearch(string query)
