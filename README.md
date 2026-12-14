@@ -90,10 +90,10 @@
 ### 实现说明
 
 - `LocalProxy`：在 App 内启动 `127.0.0.1` 的 HTTP CONNECT 代理；
-- `DoHResolver`：通过 `doh.pub` 解析真实 IP，内置实测备用 IP；
+- `DoHResolver`：并行请求 doh.pub、AliDNS 的 IP 接口（223.5.5.5 / 120.53.53.53）和 Cloudflare DoH，对返回 IP 做真实 TLS 校验（SNI + 证书），内置实测备用 IP；
 - `URLSession` 走这个本地代理，TLS SNI 仍然是原域名，证书正常校验；
 - 首页封面也通过同一个代理加载并缓存在 `NSCache`，不经过 WebView；
-- `ZIPFoundation` 解压，`UIGraphicsPDFRenderer` 生成 PDF，`PDFKit` 预览。
+- `ZIPFoundation` 解压，`UIGraphicsPDFRenderer` 生成固定宽度 PDF（统一 595pt），支持 JPEG / PNG / WebP 页面（ImageIO 兜底解码），`PDFKit` 预览。
 
 ### CI 已验证
 

@@ -1,10 +1,25 @@
 import Foundation
+import Network
+import Security
 
-final class DoHResolver {
+final class DoHResolver: @unchecked Sendable {
     static let shared = DoHResolver()
 
-    // 实测可用的备用 IP；DoH 偶尔会返回污染地址，静态 IP 优先。
-    private let staticIPs: [String: [String]] = [
+    // Mirrors the Windows client: query several DoH providers in parallel and
+    // use the first IP that passes a real TLS handshake for the original host.
+    // The IP-based AliDNS endpoints do not require DNS for the DoH hostname,
+    // so they still work when the carrier DNS is blocked or poisoned.
+    private static let endpointTemplates: [String] = [
+        "https://doh.pub/dns-query?name={host}&type=A",
+        "https://223.5.5.5/resolve?name={host}&type=1",
+        "https://120.53.53.53/dns-query?name={host}&type=A",
+        "https://dns.alidns.com/resolve?name={host}&type=1",
+        "https://cloudflare-dns.com/dns-query?name={host}&type=A",
+    ]
+
+    // Previously measured IPs are kept as an extra candidate source; every
+    // static IP still has to pass the same TLS validation before being used.
+    private static let staticIPs: [String: [String]] = [
         "www.wnacg.com": ["104.20.44.182", "172.66.175.138"],
         "wnacg.com": ["104.20.44.182", "172.66.175.138"],
         "t4.qy0.ru": ["104.20.44.182", "172.66.175.138"],
@@ -24,10 +39,14 @@ final class DoHResolver {
     private let lock = NSLock()
     private let session: URLSession
 
+    private let endpointTimeout: TimeInterval = 8
+    private let probeTimeout: TimeInterval = 5
+
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = 15
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 12
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         session = URLSession(configuration: configuration)
     }
 
@@ -38,32 +57,69 @@ final class DoHResolver {
             return [normalized]
         }
 
-        if normalized.range(
-            of: "^img\\d+\\.qy0\\.ru$", options: .regularExpression
-        ) != nil {
-            let ips = ["172.66.175.138", "104.20.44.182"]
-            store(ips, for: normalized)
-            return ips
-        }
-
         if let cached = cachedIPs(for: normalized) {
             return cached
         }
 
-        if let ips = staticIPs[normalized], !ips.isEmpty {
-            store(ips, for: normalized)
-            return ips
+        // Run every DoH endpoint and the static-IP source in the same race.
+        // Group tasks observe cancellation, so the first TLS-valid answer
+        // returns without waiting for the other providers' timeouts.
+        let valid = await withTaskGroup(of: [String].self) { group -> [String] in
+            for template in Self.endpointTemplates {
+                group.addTask {
+                    await self.resolveViaEndpoint(template: template, host: normalized)
+                }
+            }
+            group.addTask {
+                await self.resolveStatic(host: normalized)
+            }
+
+            for await ips in group {
+                if !ips.isEmpty {
+                    group.cancelAll()
+                    return ips
+                }
+            }
+            return []
         }
 
-        let ips = try await query(host: normalized)
-        guard !ips.isEmpty else {
-            throw WnacgError.message("DoH 无法解析 \(normalized)")
+        guard !valid.isEmpty else {
+            throw WnacgError.message(
+                "DoH 解析失败：\(normalized)（没有可用的 IP，或返回的 IP 无法建立 TLS 连接）"
+            )
         }
-        store(ips, for: normalized)
-        return ips
+        store(valid, for: normalized)
+        return valid
+    }
+
+    private func resolveViaEndpoint(
+        template: String,
+        host: String
+    ) async -> [String] {
+        do {
+            return try await withTimeout(endpointTimeout) {
+                let candidates = try await self.query(template: template, host: host)
+                guard !candidates.isEmpty else { return [] }
+                return await self.validate(host: host, ips: candidates)
+            }
+        } catch {
+            return []
+        }
+    }
+
+    private func resolveStatic(host: String) async -> [String] {
+        var ips = Self.staticIPs[host] ?? []
+        if host.range(of: "^img\\d+\\.qy0\\.ru$", options: .regularExpression) != nil {
+            ips.append(contentsOf: ["172.66.175.138", "104.20.44.182"])
+        }
+        guard !ips.isEmpty else { return [] }
+        return (try? await withTimeout(endpointTimeout) {
+            await self.validate(host: host, ips: ips)
+        }) ?? []
     }
 
     private func query(
+        template: String,
         host: String,
         depth: Int = 0,
         visited: Set<String> = []
@@ -71,21 +127,26 @@ final class DoHResolver {
         guard depth < 5, !visited.contains(host) else { return [] }
         var visited = visited
         visited.insert(host)
-        var components = URLComponents(string: "https://doh.pub/dns-query")!
-        components.queryItems = [
-            URLQueryItem(name: "name", value: host),
-            URLQueryItem(name: "type", value: "A"),
-        ]
-        guard let url = components.url else {
+
+        let escaped = host.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed
+        ) ?? host
+        let rawURL = template.contains("{host}")
+            ? template.replacingOccurrences(of: "{host}", with: escaped)
+            : template + (template.contains("?") ? "&" : "?")
+                + "name=\(escaped)&type=A"
+        guard let url = URL(string: rawURL) else {
             throw WnacgError.message("DoH URL 无效")
         }
 
         var request = URLRequest(url: url)
+        request.timeoutInterval = 8
         request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
             throw WnacgError.message("DoH 请求失败")
         }
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -96,18 +157,32 @@ final class DoHResolver {
         var ips: [String] = []
         var cnames: [String] = []
         for answer in answers {
-            guard let type = answer["type"] as? Int,
-                  let value = answer["data"] as? String else { continue }
-            if type == 1, !ips.contains(value) {
-                ips.append(value)
-            } else if type == 5 {
-                cnames.append(value.trimmingCharacters(in: CharacterSet(charactersIn: ".")))
+            guard let value = (answer["data"] as? String)?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ), !value.isEmpty else { continue }
+            let typeValue: String
+            if let intType = answer["type"] as? Int {
+                typeValue = String(intType)
+            } else if let stringType = answer["type"] as? String {
+                typeValue = stringType
+            } else {
+                continue
+            }
+            if typeValue == "1", isIPv4(value) {
+                if !ips.contains(value) {
+                    ips.append(value)
+                }
+            } else if typeValue == "5" {
+                cnames.append(
+                    value.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                )
             }
         }
 
         if ips.isEmpty {
-            for cname in cnames.prefix(2) {
+            for cname in cnames {
                 if let nested = try? await query(
+                    template: template,
                     host: cname,
                     depth: depth + 1,
                     visited: visited
@@ -117,6 +192,133 @@ final class DoHResolver {
             }
         }
         return ips
+    }
+
+    private func validate(host: String, ips: [String]) async -> [String] {
+        var seen = Set<String>()
+        var candidates: [String] = []
+        for ip in ips where seen.insert(ip).inserted {
+            candidates.append(ip)
+            if candidates.count >= 6 { break }
+        }
+        guard !candidates.isEmpty else { return [] }
+
+        return await withTaskGroup(of: String?.self) { group -> [String] in
+            for ip in candidates {
+                group.addTask {
+                    await self.probeTLS(host: host, ip: ip)
+                }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return [result]
+                }
+            }
+            return []
+        }
+    }
+
+    private func probeTLS(host: String, ip: String) async -> String? {
+        guard let port = NWEndpoint.Port(rawValue: 443) else { return nil }
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, host)
+        let parameters = NWParameters(
+            tls: tls,
+            tcp: NWProtocolTCP.Options()
+        )
+        parameters.allowLocalEndpointReuse = true
+        let connection = NWConnection(
+            host: NWEndpoint.Host(ip),
+            port: port,
+            using: parameters
+        )
+        let queue = DispatchQueue(label: "wnacg.tls-probe.\(UUID().uuidString)")
+        let timeout = probeTimeout
+
+        return await withTaskGroup(of: String?.self) { group -> String? in
+            group.addTask {
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation {
+                        (continuation: CheckedContinuation<String?, Never>) in
+                        let state = ProbeContinuation(continuation)
+                        connection.stateUpdateHandler = { newState in
+                            switch newState {
+                            case .ready:
+                                state.finish(ip)
+                                connection.cancel()
+                            case .failed, .cancelled:
+                                state.finish(nil)
+                            default:
+                                break
+                            }
+                        }
+                        connection.start(queue: queue)
+                        queue.asyncAfter(deadline: .now() + timeout) {
+                            state.finish(nil)
+                            connection.cancel()
+                        }
+                    }
+                } onCancel: {
+                    connection.cancel()
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(
+                    nanoseconds: UInt64((timeout + 0.2) * 1_000_000_000)
+                )
+                connection.cancel()
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func withTimeout<T: Sendable>(
+        _ seconds: TimeInterval,
+        _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+            group.addTask {
+                try await Task.sleep(
+                    nanoseconds: UInt64(seconds * 1_000_000_000)
+                )
+                throw WnacgError.message("DoH 超时")
+            }
+            guard let value = try await group.next() else {
+                throw WnacgError.message("DoH 超时")
+            }
+            group.cancelAll()
+            return value
+        }
+    }
+
+    private final class ProbeContinuation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<String?, Never>?
+        private var finished = false
+
+        init(_ continuation: CheckedContinuation<String?, Never>) {
+            self.continuation = continuation
+        }
+
+        func finish(_ value: String?) {
+            lock.lock()
+            if finished {
+                lock.unlock()
+                return
+            }
+            finished = true
+            let continuation = continuation
+            self.continuation = nil
+            lock.unlock()
+            continuation?.resume(returning: value)
+        }
     }
 
     private func isIPv4(_ value: String) -> Bool {

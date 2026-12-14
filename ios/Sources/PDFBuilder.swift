@@ -1,7 +1,26 @@
 import Foundation
+import ImageIO
 import UIKit
 
 enum PDFBuilder {
+    /// Decodes JPEG, PNG and WebP pages. `UIImage(contentsOfFile:)` handles
+    /// the common formats and EXIF orientation; ImageIO is the fallback for
+    /// newer/less common encodings such as WebP.
+    private static func loadImage(_ url: URL) -> UIImage? {
+        if let image = UIImage(contentsOfFile: url.path) {
+            return image
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(
+                  source,
+                  0,
+                  [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+              ) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
+    }
+
     static func build(
         images: [URL],
         output: URL,
@@ -24,7 +43,7 @@ enum PDFBuilder {
         try renderer.writePDF(to: output) { context in
             for imageURL in images {
                 autoreleasepool {
-                    guard let image = UIImage(contentsOfFile: imageURL.path) else {
+                    guard let image = loadImage(imageURL) else {
                         return
                     }
                     let imageWidth = max(1, image.size.width)
