@@ -222,7 +222,12 @@ final class DoHResolver: @unchecked Sendable {
     private func probeTLS(host: String, ip: String) async -> String? {
         guard let port = NWEndpoint.Port(rawValue: 443) else { return nil }
         let tls = NWProtocolTLS.Options()
-        sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, host)
+        host.withCString { name in
+            sec_protocol_options_set_tls_server_name(
+                tls.securityProtocolOptions,
+                name
+            )
+        }
         let parameters = NWParameters(
             tls: tls,
             tcp: NWProtocolTCP.Options()
