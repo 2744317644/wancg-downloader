@@ -89,6 +89,8 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
     private bool _loading;
     private bool _updatingFilters;
     private int _recentColumns = 4;
+    private UniformGridLayout? _gridLayout;
+    private double _gridItemWidth = 148;
 
     public LibraryPage()
     {
@@ -173,6 +175,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         _sortBox.SelectionChanged += (_, _) => ApplyFilters();
         _listViewButton.Click += (_, _) => SetGridView(false);
         _gridViewButton.Click += (_, _) => SetGridView(true);
+        _listHost.SizeChanged += (_, e) => OnListHostSizeChanged(e.NewSize.Width);
         ToolTipService.SetToolTip(_listViewButton, "列表视图");
         ToolTipService.SetToolTip(_gridViewButton, "网格视图");
         AutomationProperties.SetName(_listViewButton, "列表视图");
@@ -581,7 +584,26 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
     private FrameworkElement BuildRecentCard(LibraryItem item) => BuildCard(item, 136);
 
-    private FrameworkElement BuildGridCard(LibraryItem item) => BuildCard(item, 148);
+    private FrameworkElement BuildGridCard(LibraryItem item) => BuildCard(item, _gridItemWidth);
+
+    private void OnListHostSizeChanged(double width)
+    {
+        if (!_gridView || _gridLayout is null || width <= 8)
+        {
+            return;
+        }
+
+        var itemWidth = Math.Max(100, width / 5 - 14 - 0.25);
+        if (Math.Abs(itemWidth - _gridItemWidth) < 0.75)
+        {
+            return;
+        }
+
+        _gridItemWidth = itemWidth;
+        _gridLayout.MinItemWidth = itemWidth;
+        _gridLayout.MinItemHeight = Math.Ceiling(itemWidth * 1.338 + 82);
+        BuildList(_visible);
+    }
 
     private FrameworkElement BuildCard(LibraryItem item, double width)
     {
@@ -762,24 +784,33 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         if (_gridView)
         {
             _listHost.Spacing = 0;
+            var available = _listHost.ActualWidth > 8
+                ? _listHost.ActualWidth
+                : (_recentCard.ActualWidth > 8 ? _recentCard.ActualWidth : 900);
+            var itemWidth = Math.Max(100, available / 5 - 14 - 0.25);
+            _gridItemWidth = itemWidth;
+            var layout = new UniformGridLayout
+            {
+                MinItemWidth = itemWidth,
+                MinItemHeight = Math.Ceiling(itemWidth * 1.338 + 82),
+                MinColumnSpacing = 14,
+                MinRowSpacing = 16,
+                ItemsJustification = UniformGridLayoutItemsJustification.SpaceBetween,
+            };
+            _gridLayout = layout;
             var grid = new ItemsRepeater
             {
                 ItemsSource = items,
+                Width = available,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 ItemTemplate = new RecentCardFactory(BuildGridCard),
-                Layout = new UniformGridLayout
-                {
-                    MinItemWidth = 148,
-                    MinItemHeight = 280,
-                    MinColumnSpacing = 14,
-                    MinRowSpacing = 16,
-                    ItemsJustification = UniformGridLayoutItemsJustification.Start,
-                },
+                Layout = layout,
             };
             _listHost.Children.Add(grid);
             return;
         }
 
+        _gridLayout = null;
         _listHost.Spacing = 10;
         foreach (var item in items)
         {
