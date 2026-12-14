@@ -1,10 +1,10 @@
 ; Yomio Windows installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=1.0.23 wnacg.iss
+; Build: ISCC.exe /DMyAppVersion=1.0.24 wnacg.iss
 ; Expects the published app in ..\dist\WnacgDownloader-win-x64\
 
 #define MyAppName "Yomio"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.23"
+  #define MyAppVersion "1.0.24"
 #endif
 #define MyAppPublisher "wnacg"
 #define MyAppExeName "WnacgDownloader.exe"

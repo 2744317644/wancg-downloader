@@ -54,7 +54,7 @@ public sealed class BookmarksPage : Page, ISearchablePage
     private readonly Border _listEmpty = Ui.EmptyState(
         "\uE8A4",
         "还没有收藏",
-        "导入浏览器导出的 HTML，或展开下方粘贴链接。"
+        "导入浏览器导出的 HTML，或展开上方粘贴链接。"
     );
 
     private readonly ReportPanel _reportPanel;
@@ -85,13 +85,13 @@ public sealed class BookmarksPage : Page, ISearchablePage
         stack.Children.Add(Ui.PageHeader("收藏"));
         stack.Children.Add(_info);
         stack.Children.Add(BuildImportCard());
+        stack.Children.Add(BuildPasteExpander());
         stack.Children.Add(BuildListCard());
         stack.Children.Add(BuildActionCard());
         stack.Children.Add(_reportPanel.Root);
         _failuresCard = BuildFailuresCard();
         stack.Children.Add(_failuresCard);
         stack.Children.Add(BuildQueueSection());
-        stack.Children.Add(BuildPasteExpander());
 
         page.Children.Add(stack);
         Content = new ScrollViewer
@@ -279,20 +279,30 @@ public sealed class BookmarksPage : Page, ISearchablePage
         _pasteBox.TextWrapping = TextWrapping.Wrap;
         _pasteBox.Height = 92;
         _pasteBox.VerticalContentAlignment = VerticalAlignment.Top;
+        _pasteBox.HorizontalAlignment = HorizontalAlignment.Stretch;
 
-        var pasteCard = new StackPanel { Spacing = 10 };
+        var pasteCard = new StackPanel
+        {
+            Spacing = 10,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
         pasteCard.Children.Add(_pasteBox);
         var addPasted = Ui.SecondaryButton("添加到列表");
         addPasted.HorizontalAlignment = HorizontalAlignment.Left;
         addPasted.Click += (_, _) => AddPastedLinks();
         pasteCard.Children.Add(addPasted);
 
+        var card = Ui.Card(pasteCard, 16);
+        card.HorizontalAlignment = HorizontalAlignment.Stretch;
+        card.Margin = new Thickness(0, 0, 0, 2);
+
         return new Expander
         {
             Header = "粘贴链接（可选）",
             IsExpanded = false,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Content = Ui.Card(pasteCard, 16),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = card,
         };
     }
 
