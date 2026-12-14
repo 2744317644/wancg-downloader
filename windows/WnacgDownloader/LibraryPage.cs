@@ -88,7 +88,9 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
     private string _category = "";
     private bool _loading;
     private bool _updatingFilters;
-    private int _recentColumns = 4;
+    private int _recentColumns = 5;
+    private double _recentItemWidth = 136;
+    private double _recentWidth;
     private UniformGridLayout? _gridLayout;
     private double _gridItemWidth = 148;
 
@@ -208,19 +210,15 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         _recentCard.BorderThickness = new Thickness(0);
         _recentCard.SizeChanged += (_, e) =>
         {
-            // Pick just enough cards to fill one row. A hard-coded count
-            // leaves an orphan card on narrower windows and wastes space on
-            // very wide ones.
-            var columns = Math.Clamp(
-                (int)Math.Floor((e.NewSize.Width + 14) / (148 + 14)),
-                3,
-                6
-            );
-            if (columns != _recentColumns)
+            // Keep the recent row as five equal columns, matching the grid
+            // view below it; rebuild when the available width changes.
+            if (e.NewSize.Width <= 8 || Math.Abs(e.NewSize.Width - _recentWidth) < 0.75)
             {
-                _recentColumns = columns;
-                BuildRecent();
+                return;
             }
+
+            _recentWidth = e.NewSize.Width;
+            BuildRecent();
         };
         stack.Children.Add(_recentCard);
         return stack;
@@ -560,6 +558,10 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
 
     private void BuildRecent()
     {
+        var available = _recentCard.ActualWidth > 8
+            ? _recentCard.ActualWidth
+            : (_recentHost.ActualWidth > 8 ? _recentHost.ActualWidth : 886);
+        _recentItemWidth = Math.Max(100, (available - 4 * 14) / 5);
         var recent = _all
             .Where(x => x.HasImages || x.HasPdf)
             .OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue)
@@ -582,7 +584,7 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
         _recentCard.Child = _recentHost;
     }
 
-    private FrameworkElement BuildRecentCard(LibraryItem item) => BuildCard(item, 136);
+    private FrameworkElement BuildRecentCard(LibraryItem item) => BuildCard(item, _recentItemWidth);
 
     private FrameworkElement BuildGridCard(LibraryItem item) => BuildCard(item, _gridItemWidth);
 
