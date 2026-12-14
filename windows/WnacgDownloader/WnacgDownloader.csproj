@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -14,9 +14,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>1.0.27</Version>
+    <Version>1.0.28</Version>
     <AssemblyVersion>1.0.25.0</AssemblyVersion>
-    <FileVersion>1.0.27.0</FileVersion>
+    <FileVersion>1.0.28.0</FileVersion>
     <AssemblyTitle>Yomio</AssemblyTitle>
     <Product>Yomio</Product>
     <Description>Yomio · Windows 桌面版：下载、阅读与作品库</Description>
@@ -28,6 +28,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" Version="8.2.251219" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.12" />
   </ItemGroup>
 
   <ItemGroup>

@@ -2,7 +2,7 @@
 
 这个仓库包含两套实现：
 
-- **Windows / Python Web UI**：ZIP + PDF、实时进度、作品预览、直连 DoH；
+- **Windows / Python Web UI**：ZIP + PDF（JPEG/PNG/WebP）、实时进度、作品预览、直连 DoH；
 - **iOS 原生 App**：SwiftUI 独立 App，下载 ZIP、解压图片、生成 PDF，保存到“文件”；
   通过 GitHub Actions 构建 unsigned IPA，使用 Sideloadly / AltStore 侧载。
 
@@ -61,7 +61,7 @@
   动态字号与 Reduce Motion；
 - **重复下载提示**：已经下载过的作品再次点下载时，会先弹出“已经下载过”确认；
   取消不会重新下载，确认后才重新下载并覆盖同名文件；
-- **下载**：粘贴链接，解析封面、标题、页数、标签；下载 ZIP、解压、生成 300 DPI PDF；
+- **下载**：粘贴链接，解析封面、标题、页数、标签；下载 ZIP、解压、生成固定宽度 PDF（JPEG/PNG/WebP）；
 - **下载队列**：下载一部作品时进入别的详情页，下载按钮会变成“加入下载队列”；
   可以连续加入多部，前一部完成后自动开始下一部；未开始的任务会保存到本地，
   重启 App 后自动继续；
@@ -90,10 +90,10 @@
 ### 实现说明
 
 - `LocalProxy`：在 App 内启动 `127.0.0.1` 的 HTTP CONNECT 代理；
-- `DoHResolver`：并行请求 doh.pub、AliDNS 的 IP 接口（223.5.5.5 / 120.53.53.53）和 Cloudflare DoH，对返回 IP 做真实 TLS 校验（SNI + 证书），内置实测备用 IP；
+- `DoHResolver`：通过 `doh.pub` 解析真实 IP，内置实测备用 IP；
 - `URLSession` 走这个本地代理，TLS SNI 仍然是原域名，证书正常校验；
 - 首页封面也通过同一个代理加载并缓存在 `NSCache`，不经过 WebView；
-- `ZIPFoundation` 解压，`UIGraphicsPDFRenderer` 生成固定宽度 PDF（统一 595pt），支持 JPEG / PNG / WebP 页面（ImageIO 兜底解码），`PDFKit` 预览。
+- `ZIPFoundation` 解压，`UIGraphicsPDFRenderer` 生成 PDF，`PDFKit` 预览。
 
 ### CI 已验证
 
@@ -284,7 +284,7 @@ python .\wnacg_web.py --direct             # DoH 直连，不用代理
 
 直连模式的做法：
 
-1. 通过 `https://doh.pub/dns-query` 解析 `www.wnacg.com`、`dl1.wn01.download`、
+1. 并行通过 doh.pub、AliDNS 的 IP 接口（223.5.5.5 / 120.53.53.53）和 Cloudflare DoH 解析 `www.wnacg.com`、`dl1.wn01.download`、
    `t4.qy0.ru` 等域名的真实 IP；
 2. 直接连接这个 IP，但 TLS SNI 和 HTTP Host 仍然使用原域名；
 3. 不经过任何本地代理，证书仍然正常校验。
@@ -313,7 +313,7 @@ Web UI 顶部的网络状态会显示 **“直连（DoH）”**。
 
 - 只绕过 **DNS 污染**；如果所在网络同时对 Cloudflare IP 或 TLS SNI 做了封锁，
   直连仍然会失败，需要代理；
-- DoH 依赖 `doh.pub` 可访问；如果它也被封，需要换 DoH 服务或继续用代理；
+- DoH 会并行尝试多个服务并逐个做真实 TLS 校验；全部不可用时会跳过系统 DNS（避免被污染/卡住）并报告解析失败；
 - 直连模式会显式禁用系统代理，不会偷偷走代理。
 
 ### 浏览器直接访问
