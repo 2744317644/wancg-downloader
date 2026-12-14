@@ -168,7 +168,7 @@ public sealed class DownloadService
                 ct
             );
             var note = pdf.Skipped > 0
-                ? $"PDF 完成（{pdf.Pages} 页，跳过 {pdf.Skipped} 张非 JPEG）"
+                ? $"PDF 完成（{pdf.Pages} 页，跳过 {pdf.Skipped} 张非 JPEG/PNG）"
                 : $"PDF 完成（{pdf.Pages} 页）";
             progress?.Report(
                 new DownloadProgress(total, total, Interlocked.Read(ref bytes), note)

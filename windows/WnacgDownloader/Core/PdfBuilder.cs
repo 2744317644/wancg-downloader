@@ -31,7 +31,14 @@ public static class PdfBuilder
     {
         var files = Directory
             .GetFiles(directory)
-            .Where(f => ImageExtensions.Contains(Path.GetExtension(f)))
+            .Where(f =>
+                ImageExtensions.Contains(Path.GetExtension(f)) &&
+                !string.Equals(
+                    Path.GetFileName(f),
+                    "cover.jpg",
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -65,15 +72,8 @@ public static class PdfBuilder
                 {
                     ct.ThrowIfCancellationRequested();
                     var data = File.ReadAllBytes(file);
-                    if (!TryGetJpegSize(data, out var width, out var height, out var components) ||
-                        (components != 1 && components != 3))
-                    {
-                        // Only JPEG can be embedded verbatim. The site's
-                        // reader pages are JPEG; non-JPEG pages are skipped
-                        // rather than silently swapped for a broken page.
-                        skipped++;
-                    }
-                    else
+                    if (TryGetJpegSize(data, out var width, out var height, out var components) &&
+                        components is 1 or 3)
                     {
                         writer.AddPage(
                             width,
@@ -82,6 +82,24 @@ public static class PdfBuilder
                             data
                         );
                         pages++;
+                    }
+                    else if (PngPdf.TryRead(data, out var png) && png != null)
+                    {
+                        // wnacg pages are increasingly PNG (often 8-bit
+                        // gray+alpha); embed them losslessly via FlateDecode
+                        // instead of discarding the whole PDF.
+                        writer.AddPngPage(
+                            png.Width,
+                            png.Height,
+                            png.IsGray,
+                            png.ColorStream,
+                            png.AlphaStream
+                        );
+                        pages++;
+                    }
+                    else
+                    {
+                        skipped++;
                     }
 
                     var done = pages + skipped;
@@ -101,7 +119,7 @@ public static class PdfBuilder
                 if (pages == 0)
                 {
                     throw new WnacgException(
-                        "所有图片都不是可嵌入的 JPEG，PDF 未生成。"
+                        "所有图片都不是可嵌入的 JPEG/PNG，PDF 未生成。"
                     );
                 }
 
@@ -225,10 +243,59 @@ public static class PdfBuilder
             byte[] jpeg
         )
         {
+            AddImagePage(
+                width,
+                height,
+                colorSpace,
+                jpeg,
+                "/DCTDecode",
+                null,
+                null,
+                null
+            );
+        }
+
+        public void AddPngPage(
+            int width,
+            int height,
+            bool gray,
+            byte[] colorStream,
+            byte[]? alphaStream
+        )
+        {
+            var colors = gray ? 1 : 3;
+            var colorParms =
+                $"<< /Predictor 15 /Colors {colors} /BitsPerComponent 8 /Columns {width} >>";
+            var alphaParms =
+                $"<< /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns {width} >>";
+            AddImagePage(
+                width,
+                height,
+                gray ? "/DeviceGray" : "/DeviceRGB",
+                colorStream,
+                "/FlateDecode",
+                colorParms,
+                alphaStream,
+                alphaStream != null ? alphaParms : null
+            );
+        }
+
+        private void AddImagePage(
+            int width,
+            int height,
+            string colorSpace,
+            byte[] imageData,
+            string filter,
+            string? decodeParms,
+            byte[]? smask,
+            string? smaskDecodeParms
+        )
+        {
             var pageObject = _nextObject;
             var imageObject = pageObject + 1;
-            var contentObject = pageObject + 2;
-            _nextObject += 3;
+            var smaskObject = smask != null ? pageObject + 2 : 0;
+            var contentObject = pageObject + (smask != null ? 3 : 2);
+            _nextObject = contentObject + 1;
             _pageObjects.Add(pageObject);
 
             var widthPt = PageWidth;
@@ -238,8 +305,32 @@ public static class PdfBuilder
             var imageBody =
                 $"<< /Type /XObject /Subtype /Image /Width {width} " +
                 $"/Height {height} /ColorSpace {colorSpace} " +
-                $"/BitsPerComponent 8 /Filter /DCTDecode /Length {jpeg.Length} >>";
-            WriteObject(imageObject, Encoding.ASCII.GetBytes(imageBody), jpeg);
+                $"/BitsPerComponent 8 /Filter {filter}";
+            if (decodeParms != null)
+            {
+                imageBody += $" /DecodeParms {decodeParms}";
+            }
+
+            if (smask != null)
+            {
+                imageBody += $" /SMask {smaskObject} 0 R";
+            }
+
+            imageBody += $" /Length {imageData.Length} >>";
+            WriteObject(imageObject, Encoding.ASCII.GetBytes(imageBody), imageData);
+
+            if (smask != null)
+            {
+                var smaskBody =
+                    $"<< /Type /XObject /Subtype /Image /Width {width} " +
+                    $"/Height {height} /ColorSpace /DeviceGray " +
+                    $"/BitsPerComponent 8 /Filter {filter}" +
+                    (smaskDecodeParms != null
+                        ? $" /DecodeParms {smaskDecodeParms}"
+                        : "") +
+                    $" /Length {smask.Length} >>";
+                WriteObject(smaskObject, Encoding.ASCII.GetBytes(smaskBody), smask);
+            }
 
             var content =
                 $"q\n{widthPt.ToString("0.###", cp)} 0 0 " +

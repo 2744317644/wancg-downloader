@@ -13,12 +13,17 @@ namespace WnacgDownloader.Core;
 public sealed class DohResolver : IDisposable
 {
     private const string DefaultEndpoint =
-        "https://cloudflare-dns.com/dns-query?name={host}&type=A";
+        "https://doh.pub/dns-query?name={host}&type=A";
 
     private static readonly string[] FallbackEndpoints =
     {
-        "https://dns.alidns.com/resolve?name={host}&type=1",
         "https://doh.pub/dns-query?name={host}&type=A",
+        // IP-based endpoints work even when the DoH hostnames themselves are
+        // blocked or slow to resolve.
+        "https://223.5.5.5/resolve?name={host}&type=1",
+        "https://120.53.53.53/dns-query?name={host}&type=A",
+        "https://dns.alidns.com/resolve?name={host}&type=1",
+        "https://cloudflare-dns.com/dns-query?name={host}&type=A",
     };
 
     private readonly string _endpointTemplate;
@@ -68,56 +73,94 @@ public sealed class DohResolver : IDisposable
             }
         }
 
-        var candidates = new List<IPAddress>();
-        foreach (var template in new[] { _endpointTemplate }.Concat(FallbackEndpoints))
+        var templates = new List<string>();
+        if (_endpointTemplate.Contains("cloudflare-dns.com", StringComparison.OrdinalIgnoreCase))
         {
-            try
-            {
-                candidates.AddRange(await QueryAsync(template, host, ct));
-            }
-            catch
-            {
-                // Try the next endpoint.
-            }
+            // The old default Cloudflare DoH endpoint is unreachable on some
+            // networks; try the domestic resolvers first in that case.
+            templates.AddRange(FallbackEndpoints);
+        }
+        else
+        {
+            templates.Add(_endpointTemplate);
+            templates.AddRange(FallbackEndpoints);
+        }
 
-            if (candidates.Count > 0)
+        templates = templates.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // Query all endpoints in parallel and validate each endpoint's IPs
+        // concurrently. Use the first endpoint that yields a TLS-valid IP.
+        // The system resolver runs in the same race as a last-resort source;
+        // its IPs still have to pass TLS validation against the real host.
+        var pending = templates
+            .Select(template => ResolveViaEndpointAsync(template, host, ct))
+            .ToList();
+        pending.Add(ResolveViaSystemAsync(host, ct));
+
+        while (pending.Count > 0)
+        {
+            var completed = await Task.WhenAny(pending);
+            pending.Remove(completed);
+            var valid = await completed;
+            if (valid.Count > 0)
             {
-                break;
+                lock (_lock)
+                {
+                    _cache[host] = new CacheEntry(DateTime.UtcNow.AddMinutes(10), valid);
+                }
+
+                return valid;
             }
         }
 
-        if (candidates.Count == 0)
+        throw new IOException($"DoH 解析失败：{host}（没有可用的 IP，或返回的 IP 无法建立 TLS 连接）");
+    }
+
+    private async Task<List<IPAddress>> ResolveViaEndpointAsync(
+        string template,
+        string host,
+        CancellationToken ct
+    )
+    {
+        try
         {
-            try
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            var candidates = await QueryAsync(template, host, timeout.Token);
+            if (candidates.Count == 0)
             {
-                candidates.AddRange(await Dns.GetHostAddressesAsync(host, ct));
+                return new List<IPAddress>();
             }
-            catch
+
+            return await ValidateAsync(host, candidates, timeout.Token);
+        }
+        catch
+        {
+            return new List<IPAddress>();
+        }
+    }
+
+    private static async Task<List<IPAddress>> ResolveViaSystemAsync(
+        string host,
+        CancellationToken ct
+    )
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(6));
+            var ips = await Dns.GetHostAddressesAsync(host, timeout.Token);
+            if (ips.Length == 0)
             {
-                // Handled by the empty-candidates error below.
+                return new List<IPAddress>();
             }
-        }
 
-        var distinct = candidates.Distinct().ToList();
-        var valid = await ValidateAsync(host, distinct, ct);
-        if (valid.Count == 0)
+            return await ValidateAsync(host, ips.ToList(), timeout.Token);
+        }
+        catch
         {
-            // Do not hard-fail on validation errors: some networks block the
-            // extra TLS probe but still let the real request through.
-            valid = distinct;
+            return new List<IPAddress>();
         }
-
-        if (valid.Count == 0)
-        {
-            throw new IOException($"DoH 解析失败：{host}");
-        }
-
-        lock (_lock)
-        {
-            _cache[host] = new CacheEntry(DateTime.UtcNow.AddMinutes(10), valid);
-        }
-
-        return valid;
     }
 
     private async Task<List<IPAddress>> QueryAsync(
@@ -195,32 +238,48 @@ public sealed class DohResolver : IDisposable
         CancellationToken ct
     )
     {
-        var valid = new List<IPAddress>();
-        foreach (var ip in ips.Take(4))
+        var probes = ips
+            .Take(6)
+            .Select(ip => ValidateIpAsync(host, ip, ct))
+            .ToList();
+        while (probes.Count > 0)
         {
-            try
+            var completed = await Task.WhenAny(probes);
+            probes.Remove(completed);
+            var ip = await completed;
+            if (ip is not null)
             {
-                using var tcp = new TcpClient();
-                await tcp.ConnectAsync(ip, 443, ct);
-                await using var ssl = new SslStream(tcp.GetStream());
-                await ssl.AuthenticateAsClientAsync(
-                    new SslClientAuthenticationOptions { TargetHost = host },
-                    ct
-                );
-                valid.Add(ip);
-            }
-            catch
-            {
-                // This IP did not present a valid certificate for the host.
-            }
-
-            if (valid.Count >= 2)
-            {
-                break;
+                return new List<IPAddress> { ip };
             }
         }
 
-        return valid;
+        return new List<IPAddress>();
+    }
+
+    private static async Task<IPAddress?> ValidateIpAsync(
+        string host,
+        IPAddress ip,
+        CancellationToken ct
+    )
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(ip, 443, timeout.Token);
+            await using var ssl = new SslStream(tcp.GetStream());
+            await ssl.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions { TargetHost = host },
+                timeout.Token
+            );
+            return ip;
+        }
+        catch
+        {
+            // This IP did not present a valid certificate for the host.
+            return null;
+        }
     }
 
     public void Dispose() => _http.Dispose();

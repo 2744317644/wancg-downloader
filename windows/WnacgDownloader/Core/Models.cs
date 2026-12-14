@@ -25,7 +25,7 @@ public sealed class AppSettings
 
     /// <summary>DoH JSON endpoint; {host} is replaced with the DNS name.</summary>
     public string DohEndpoint { get; set; } =
-        "https://cloudflare-dns.com/dns-query?name={host}&type=A";
+        "https://doh.pub/dns-query?name={host}&type=A";
 
     public int ImageConcurrency { get; set; } = 4;
 

@@ -139,7 +139,7 @@ public sealed class SettingsPage : Page
         stack.Children.Add(dohLabel);
         stack.Children.Add(_dohBox);
         stack.Children.Add(
-            Ui.Secondary("地址中的 {host} 会被替换为域名，例如 Cloudflare 或 doh.pub。", 12)
+            Ui.Secondary("地址中的 {host} 会被替换为域名，例如 doh.pub 或 AliDNS；默认会并行兜底多个 DoH。", 12)
         );
 
         return new SettingsCard
@@ -189,7 +189,7 @@ public sealed class SettingsPage : Page
             VerticalAlignment = VerticalAlignment.Center,
         };
         versionRow.Children.Add(Ui.Text("版本", 13));
-        versionRow.Children.Add(Ui.Pill("v1.0.24", accent: true));
+            versionRow.Children.Add(Ui.Pill("v1.0.25", accent: true));
         stack.Children.Add(versionRow);
         stack.Children.Add(
             Ui.Secondary("如果下载中途停止或窗口异常，可打开日志查看详细信息。", 12)
