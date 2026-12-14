@@ -6,9 +6,9 @@ Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 
 
 - **作品库**：自动扫描下载目录，文件夹作品与根目录直接保存的 PDF/ZIP 都会收录；按作品显示封面/格式占位、大小和最近阅读进度；支持分类/时间/排序筛选与全局搜索。
 - **链接下载**：粘贴作品页 / 阅读页链接，解析标题、页数、分类、标签、封面，可先预览再下载。
-- **分组下载队列**：按「正在下载 / 等待中 / 已完成 / 失败 / 已取消」分组，显示实时进度、速度与保存位置，支持取消和打开文件夹。
+- **分组下载队列**：按「正在下载 / 等待中 / 已完成 / 失败 / 已取消」分组，显示实时进度、速度与保存位置，支持取消、打开文件夹和清空已结束记录。
 - **阅读**：内置本地图片阅读器，支持点击左右两侧或方向键翻页，自动记录每部作品最后阅读页；下载时也会保存 `cover.jpg` 作为书架封面。
-- **收藏**：导入 Chrome / Edge / Firefox 导出的书签 HTML（也支持 `.txt` 链接列表，或粘贴多个链接），勾选后批量下载。
+- **收藏**：导入 Chrome / Edge / Firefox 导出的书签 HTML（也支持 `.txt` 链接列表，或粘贴多个链接），勾选后批量下载；结束后生成 TXT + CSV 下载报告，列出已下载 / 下载失败 / 未下载及原因，并在界面保留失败明细和报告入口。
 - **下载目录**：设置里用文件夹选择器指定；每部作品一个同名文件夹，可选额外打包 ZIP、生成 PDF。
 - **网络模式**（设置里切换）：
   - **系统代理**：使用 Windows 系统代理；
@@ -19,7 +19,7 @@ Windows 端原生客户端，.NET 8 + Windows App SDK 1.8（WinUI 3），围绕 
 
 ### 安装版（推荐）
 
-1. 运行 `Yomio-Setup-1.0.22.exe`；
+1. 运行 `Yomio-Setup-1.0.23.exe`；
 2. 按向导安装（按用户安装，不需要管理员权限），会创建开始菜单快捷方式，可选桌面图标；
 3. 从开始菜单启动 `Yomio`；在「设置 → 应用」里可卸载。
 
@@ -55,7 +55,7 @@ dotnet publish windows/WnacgDownloader/WnacgDownloader.csproj `
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" windows/installer/wnacg.iss
 ```
 
-安装包与 exe 图标来自 `windows/WnacgDownloader/Assets/app.ico`（渐变“漫”字图标，多尺寸 256/128/64/48/32/16）。
+安装包与 exe 图标来自 `windows/WnacgDownloader/Assets/app.ico`（书本 + 猫的 Yomio 图标，多尺寸 256/128/64/48/32/16）。
 
 ## 目录结构
 
@@ -73,9 +73,11 @@ windows/
     PreviewPage.cs           在线漫画预览
     SettingsPage.cs          目录 / 网络 / 并发设置
     QueueRow.cs              下载任务行（状态/进度/取消/打开目录）
+    ReportPanel.cs           批量下载报告与失败明细面板
     Core/
       LibraryStore.cs        作品库扫描与阅读进度
       CoverCache.cs          PDF/ZIP 首页封面提取与缓存
+      DownloadReport.cs      批量下载报告（TXT/CSV/latest.json）与错误归类
       WnacgClient.cs         HTTP（系统代理/自定义端口/DoH 直连）
       DohResolver.cs         DoH 解析 + TLS 校验
       HtmlParser.cs          正则/编码/文件名工具

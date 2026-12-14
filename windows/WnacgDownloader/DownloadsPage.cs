@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -18,6 +19,10 @@ public sealed class DownloadsPage : Page
     private readonly StackPanel _queueHost = new() { Spacing = 14 };
     private readonly List<QueueRow> _rows = new();
     private readonly TextBlock _queueCount = Ui.Secondary("0 个任务", 12);
+    private readonly TextBlock _queueSummary = Ui.Secondary("暂无下载任务。", 12);
+    private readonly Button _clearQueue = Ui.SecondaryButton("清空记录");
+    private readonly ReportPanel _reportPanel;
+    private StackPanel _queueSection = null!;
     private readonly Border _queueEmpty = Ui.EmptyState(
         "\uE896",
         "下载队列是空的",
@@ -40,6 +45,7 @@ public sealed class DownloadsPage : Page
     public DownloadsPage()
     {
         NavigationCacheMode = NavigationCacheMode.Required;
+        _reportPanel = new ReportPanel(() => AppServices.Instance.Settings.DownloadDirectory);
 
         var page = new Grid
         {
@@ -58,17 +64,9 @@ public sealed class DownloadsPage : Page
         stack.Children.Add(_info);
         stack.Children.Add(_previewHost);
 
-        var queueSection = new StackPanel { Spacing = 12 };
-        queueSection.Children.Add(
-            Ui.SectionHeader(
-                "下载队列",
-                "按状态分组，实时显示速度、进度与保存位置。",
-                _queueCount
-            )
-        );
-        queueSection.Children.Add(_queueEmpty);
-        queueSection.Children.Add(_queueHost);
-        stack.Children.Add(queueSection);
+        _queueSection = BuildQueueSection();
+        stack.Children.Add(_queueSection);
+        stack.Children.Add(_reportPanel.Root);
 
         page.Children.Add(stack);
         var scroll = new ScrollViewer
@@ -80,6 +78,43 @@ public sealed class DownloadsPage : Page
             Content = page,
         };
         Content = scroll;
+    }
+
+    private StackPanel BuildQueueSection()
+    {
+        _clearQueue.IsEnabled = false;
+        _clearQueue.Click += (_, _) => ClearFinishedQueue();
+        var openDir = Ui.SecondaryButton("打开下载目录");
+        openDir.Click += async (_, _) =>
+        {
+            var dir = SettingsStore.Expand(AppServices.Instance.Settings.DownloadDirectory);
+            Directory.CreateDirectory(dir);
+            await AppServices.Instance.Downloader.OpenFolderAsync(dir);
+        };
+
+        _queueCount.VerticalAlignment = VerticalAlignment.Center;
+        var trailing = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        trailing.Children.Add(_queueCount);
+        trailing.Children.Add(openDir);
+        trailing.Children.Add(_clearQueue);
+
+        var section = new StackPanel { Spacing = 12 };
+        section.Children.Add(
+            Ui.SectionHeader(
+                "下载队列",
+                "按状态分组，实时显示速度、进度与保存位置；完成后会在下方留下批量报告入口。",
+                trailing
+            )
+        );
+        section.Children.Add(_queueSummary);
+        section.Children.Add(_queueEmpty);
+        section.Children.Add(_queueHost);
+        return section;
     }
 
     private FrameworkElement BuildInputCard()
@@ -283,6 +318,18 @@ public sealed class DownloadsPage : Page
         row.StateChanged += RebuildQueue;
         _queueEmpty.Visibility = Visibility.Collapsed;
         RebuildQueue();
+        Ui.ShowInfo(_info, $"已开始下载：{preview.Title}", InfoBarSeverity.Informational);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                _queueSection.StartBringIntoView();
+            }
+            catch
+            {
+                // Scroll is best effort.
+            }
+        });
         var cts = new CancellationTokenSource();
         row.CancelRequested += () =>
         {
@@ -359,6 +406,29 @@ public sealed class DownloadsPage : Page
         var count = _rows.Count;
         _queueCount.Text = count == 0 ? "暂无任务" : $"{count} 个任务";
         _queueEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var active = _rows.Count(r => r.State is QueueState.Waiting or QueueState.Downloading);
+        var completed = _rows.Count(r => r.State == QueueState.Completed);
+        var failed = _rows.Count(r => r.State == QueueState.Failed);
+        var cancelled = _rows.Count(r => r.State == QueueState.Cancelled);
+        _queueSummary.Text = count == 0
+            ? "解析作品后点击「下载到本地」，任务会显示在这里；批量下载结束后，完整报告会出现在队列下方。"
+            : $"进行中 {active} · 已完成 {completed} · 失败 {failed}"
+                + (cancelled > 0 ? $" · 已取消 {cancelled}" : "");
+        _clearQueue.IsEnabled =
+            completed + failed + cancelled > 0;
+    }
+
+    private void ClearFinishedQueue()
+    {
+        foreach (
+            var row in _rows
+                .Where(r => r.State is QueueState.Completed or QueueState.Failed or QueueState.Cancelled)
+                .ToList()
+        )
+        {
+            _rows.Remove(row);
+        }
+        RebuildQueue();
     }
 
     private async Task RunDownloadAsync(
@@ -383,6 +453,11 @@ public sealed class DownloadsPage : Page
             );
             AppDiagnostics.Log("download", $"complete aid={preview.Aid} folder={folder}");
             row.Complete(folder);
+            Ui.ShowInfo(
+                _info,
+                $"下载完成：{preview.Title}  →  {folder}",
+                InfoBarSeverity.Success
+            );
             if (App.MainWindow is MainWindow main)
             {
                 main.NotifyDownloadCompleted();
@@ -406,6 +481,7 @@ public sealed class DownloadsPage : Page
         {
             AppDiagnostics.Log("download", $"cancelled aid={preview.Aid}");
             row.Cancelled();
+            Ui.ShowInfo(_info, $"已取消下载：{preview.Title}", InfoBarSeverity.Warning);
         }
         catch (Exception ex)
         {

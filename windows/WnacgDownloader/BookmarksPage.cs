@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -24,38 +26,51 @@ public sealed class BookmarksPage : Page, ISearchablePage
     private readonly Border _queueEmpty = Ui.EmptyState(
         "\uE896",
         "还没有批量任务",
-        "选择作品后点击「下载选中」或「下载全部」。"
+        "选择作品后点击「下载选中」或「下载全部」，结束后会生成下载报告。"
     );
 
     private readonly TextBox _pasteBox = Ui.Input("每行一个作品链接");
     private readonly InfoBar _info = Ui.Info();
     private readonly TextBlock _status = Ui.Secondary("尚未导入收藏。", 12);
     private readonly TextBlock _listCount = Ui.Secondary("0 个作品", 12);
+    private readonly TextBlock _batchStatus = Ui.Secondary(
+        "尚未开始批量下载。选择作品后点「下载选中」或「下载全部」，结束后会生成下载报告。",
+        12
+    );
     private readonly ProgressBar _progress = new()
     {
         Minimum = 0,
         Maximum = 100,
-        Height = 4,
-        Margin = new Thickness(0, 4, 0, 0),
+        Height = 6,
+        Margin = new Thickness(0, 2, 0, 0),
     };
     private readonly Button _downloadSelected = Ui.AccentButton("下载选中");
     private readonly Button _downloadAll = Ui.SecondaryButton("下载全部");
     private readonly Button _selectAll = Ui.SecondaryButton("全选");
     private readonly Button _cancel = Ui.SecondaryButton("停止");
+    private readonly Button _importFile = Ui.AccentButton("导入书签文件");
+    private readonly Button _clear = Ui.SecondaryButton("清空");
+    private readonly Button _clearQueue = Ui.SecondaryButton("清空记录");
     private readonly Border _listEmpty = Ui.EmptyState(
         "\uE8A4",
         "还没有收藏",
         "导入浏览器导出的 HTML，或展开下方粘贴链接。"
     );
 
+    private readonly ReportPanel _reportPanel;
+    private readonly StackPanel _failuresHost = new() { Spacing = 6 };
+    private Border _failuresCard = null!;
+
     private List<BookmarkItem> _items = new();
     private Dictionary<string, BookmarkItem> _displayMap = new();
+    private List<BatchItemResult> _lastResults = new();
     private string _query = "";
     private CancellationTokenSource? _cts;
 
     public BookmarksPage()
     {
         NavigationCacheMode = NavigationCacheMode.Required;
+        _reportPanel = new ReportPanel(() => AppServices.Instance.Settings.DownloadDirectory);
 
         var page = new Grid
         {
@@ -67,56 +82,15 @@ public sealed class BookmarksPage : Page, ISearchablePage
             Spacing = 20,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        stack.Children.Add(
-            Ui.PageHeader("收藏")
-        );
+        stack.Children.Add(Ui.PageHeader("收藏"));
+        stack.Children.Add(_info);
         stack.Children.Add(BuildImportCard());
         stack.Children.Add(BuildListCard());
-
-        var actionRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-        };
-        _downloadSelected.Click += async (_, _) => await DownloadSelectedAsync();
-        _downloadAll.Click += async (_, _) => await DownloadAllAsync();
-        _cancel.IsEnabled = false;
-        _cancel.Click += (_, _) =>
-        {
-            try
-            {
-                _cts?.Cancel();
-            }
-            catch
-            {
-                // Already finished.
-            }
-        };
-        actionRow.Children.Add(_downloadSelected);
-        actionRow.Children.Add(_downloadAll);
-        actionRow.Children.Add(_cancel);
-
-        var actionCard = new StackPanel { Spacing = 10 };
-        actionCard.Children.Add(actionRow);
-        actionCard.Children.Add(_progress);
-        stack.Children.Add(Ui.Card(actionCard, 16));
-
-        var queueSection = new StackPanel { Spacing = 12 };
-        queueSection.Children.Add(
-            Ui.SectionHeader("下载队列", "批量任务会按顺序下载。", _queueCount)
-        );
-        queueSection.Children.Add(_queueEmpty);
-        queueSection.Children.Add(
-            new ScrollViewer
-            {
-                Content = _queueHost,
-                MaxHeight = 260,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            }
-        );
-        stack.Children.Add(queueSection);
-        stack.Children.Add(_info);
+        stack.Children.Add(BuildActionCard());
+        stack.Children.Add(_reportPanel.Root);
+        _failuresCard = BuildFailuresCard();
+        stack.Children.Add(_failuresCard);
+        stack.Children.Add(BuildQueueSection());
         stack.Children.Add(BuildPasteExpander());
 
         page.Children.Add(stack);
@@ -159,14 +133,12 @@ public sealed class BookmarksPage : Page, ISearchablePage
             Orientation = Orientation.Horizontal,
             Spacing = 8,
         };
-        var importFile = Ui.AccentButton("导入书签文件");
-        importFile.Click += async (_, _) => await ImportFileAsync();
+        _importFile.Click += async (_, _) => await ImportFileAsync();
         _selectAll.Click += (_, _) => ToggleSelectAll();
-        var clear = Ui.SecondaryButton("清空");
-        clear.Click += (_, _) => ApplyItems(new List<BookmarkItem>());
-        importRow.Children.Add(importFile);
+        _clear.Click += (_, _) => ApplyItems(new List<BookmarkItem>());
+        importRow.Children.Add(_importFile);
         importRow.Children.Add(_selectAll);
-        importRow.Children.Add(clear);
+        importRow.Children.Add(_clear);
         stack.Children.Add(importRow);
 
         return Ui.Card(stack, 22, elevated: true);
@@ -198,6 +170,107 @@ public sealed class BookmarksPage : Page, ISearchablePage
         stack.Children.Add(_listHost);
 
         return Ui.Card(stack, 18);
+    }
+
+    private FrameworkElement BuildActionCard()
+    {
+        _downloadSelected.Click += async (_, _) => await DownloadSelectedAsync();
+        _downloadAll.Click += async (_, _) => await DownloadAllAsync();
+        _cancel.Click += (_, _) =>
+        {
+            try
+            {
+                _batchStatus.Text = "正在停止批量下载…";
+                _cts?.Cancel();
+            }
+            catch
+            {
+                // Already finished.
+            }
+        };
+
+        var actionRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+        };
+        actionRow.Children.Add(_downloadSelected);
+        actionRow.Children.Add(_downloadAll);
+        actionRow.Children.Add(_cancel);
+
+        var actionCard = new StackPanel { Spacing = 10 };
+        actionCard.Children.Add(actionRow);
+        actionCard.Children.Add(_progress);
+        actionCard.Children.Add(_batchStatus);
+        return Ui.Card(actionCard, 16);
+    }
+
+    private FrameworkElement BuildQueueSection()
+    {
+        _clearQueue.IsEnabled = false;
+        _clearQueue.Click += (_, _) => ClearFinishedQueue();
+        var openDir = Ui.SecondaryButton("打开下载目录");
+        openDir.Click += async (_, _) =>
+        {
+            var dir = SettingsStore.Expand(AppServices.Instance.Settings.DownloadDirectory);
+            Directory.CreateDirectory(dir);
+            await AppServices.Instance.Downloader.OpenFolderAsync(dir);
+        };
+
+        _queueCount.VerticalAlignment = VerticalAlignment.Center;
+        var trailing = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        trailing.Children.Add(_queueCount);
+        trailing.Children.Add(openDir);
+        trailing.Children.Add(_clearQueue);
+
+        var queueSection = new StackPanel { Spacing = 12 };
+        queueSection.Children.Add(
+            Ui.SectionHeader(
+                "下载队列",
+                "最近任务按顺序显示（最多 30 项）；完整结果和失败原因见上方下载报告。",
+                trailing
+            )
+        );
+        queueSection.Children.Add(_queueEmpty);
+        queueSection.Children.Add(
+            new ScrollViewer
+            {
+                Content = _queueHost,
+                MaxHeight = 300,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            }
+        );
+        return queueSection;
+    }
+
+    private Border BuildFailuresCard()
+    {
+        var stack = new StackPanel { Spacing = 8 };
+        stack.Children.Add(Ui.Text("未下载明细", 15, bold: true));
+        stack.Children.Add(
+            Ui.Secondary(
+                "下列作品没有成功保存。每条都附有具体原因；完整清单已写入下载报告。",
+                12
+            )
+        );
+        stack.Children.Add(
+            new ScrollViewer
+            {
+                Content = _failuresHost,
+                MaxHeight = 260,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            }
+        );
+        var card = Ui.Card(stack, 16);
+        card.Visibility = Visibility.Collapsed;
+        return card;
     }
 
     private FrameworkElement BuildPasteExpander()
@@ -348,12 +421,14 @@ public sealed class BookmarksPage : Page, ISearchablePage
         _listHost.Height = count == 0
             ? 168
             : Math.Clamp(count * 44 + 12, 100, 340);
-        _queueCount.Text = _queueHost.Children.Count == 0
-            ? "暂无任务"
-            : $"{_queueHost.Children.Count} 个任务";
-        _queueEmpty.Visibility = _queueHost.Children.Count == 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+
+        var queueCount = _queueHost.Children.Count;
+        _queueCount.Text = queueCount == 0 ? "暂无任务" : $"{queueCount} 个任务";
+        _queueEmpty.Visibility = queueCount == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _clearQueue.IsEnabled =
+            _cts == null
+            && _queueHost.Children.Any(c => c is FrameworkElement { Tag: QueueRow row }
+                && row.State is QueueState.Completed or QueueState.Failed or QueueState.Cancelled);
     }
 
     /// <summary>
@@ -400,8 +475,13 @@ public sealed class BookmarksPage : Page, ISearchablePage
 
     private void UpdateButtons()
     {
-        _downloadAll.IsEnabled = _items.Count > 0 && _cts == null;
-        _downloadSelected.IsEnabled = _items.Count > 0 && _cts == null;
+        var idle = _cts == null;
+        _downloadAll.IsEnabled = idle && _items.Count > 0;
+        _downloadSelected.IsEnabled = idle && _items.Count > 0;
+        _selectAll.IsEnabled = idle && _items.Count > 0;
+        _importFile.IsEnabled = idle;
+        _clear.IsEnabled = idle && _items.Count > 0;
+        _cancel.IsEnabled = !idle;
     }
 
     private async Task DownloadSelectedAsync()
@@ -447,21 +527,53 @@ public sealed class BookmarksPage : Page, ISearchablePage
         var token = _cts.Token;
         _downloadSelected.IsEnabled = false;
         _downloadAll.IsEnabled = false;
+        _selectAll.IsEnabled = false;
+        _importFile.IsEnabled = false;
+        _clear.IsEnabled = false;
         _cancel.IsEnabled = true;
         _progress.IsIndeterminate = false;
         _progress.Value = 0;
         _queueHost.Children.Clear();
+        _failuresCard.Visibility = Visibility.Collapsed;
+        _failuresHost.Children.Clear();
+        _reportPanel.Hide();
+        _info.IsOpen = false;
+        _lastResults = new List<BatchItemResult>();
+        _batchStatus.Text = $"准备开始，共 {items.Count} 个作品…";
         UpdateCounts();
-        var succeeded = 0;
-        var failed = 0;
+
+        var startedAt = DateTime.Now;
+        var results = items
+            .Select(
+                (item, index) =>
+                    new BatchItemResult
+                    {
+                        Index = index + 1,
+                        Aid = item.Aid,
+                        Title = string.IsNullOrWhiteSpace(item.Title)
+                            ? $"aid {item.Aid}"
+                            : item.Title,
+                        Url = item.Url,
+                    }
+            )
+            .ToList();
+        var stopped = false;
+        var stopReason = "批量任务未执行";
         PowerKeepAwake.Acquire();
 
         try
         {
             for (var i = 0; i < items.Count; i++)
             {
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested)
+                {
+                    stopped = true;
+                    stopReason = "批量任务已停止，未开始下载";
+                    break;
+                }
+
                 var item = items[i];
+                var result = results[i];
                 var row = new QueueRow(item.Display, item.Url);
                 row.CancelRequested += () =>
                 {
@@ -474,6 +586,7 @@ public sealed class BookmarksPage : Page, ISearchablePage
                         // Already disposed.
                     }
                 };
+                row.Root.Tag = row;
                 _queueHost.Children.Insert(0, row.Root);
                 while (_queueHost.Children.Count > 30)
                 {
@@ -482,14 +595,68 @@ public sealed class BookmarksPage : Page, ISearchablePage
 
                 UpdateCounts();
                 _status.Text = $"[{i + 1}/{items.Count}] 正在解析 {item.Display}";
+                UpdateBatchStatus(results, i, items.Count, "解析中");
+                var itemWatch = Stopwatch.StartNew();
+                AlbumPreview? preview = null;
                 try
                 {
-                    var preview = await AppServices.Instance.Client.GetPreviewAsync(
-                        item.Url,
-                        token
-                    );
-                    row.UpdateTitle(preview.Title);
-                    _status.Text = $"[{i + 1}/{items.Count}] 正在下载 {preview.Title}";
+                    preview = await AppServices.Instance.Client.GetPreviewAsync(item.Url, token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    itemWatch.Stop();
+                    row.Cancelled();
+                    result.Outcome = BatchItemOutcome.NotStarted;
+                    result.Reason = "用户停止批量下载，当前作品尚未开始下载";
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
+                    stopped = true;
+                    stopReason = "批量任务已停止，未开始下载";
+                    break;
+                }
+                catch (OperationCanceledException ex)
+                {
+                    itemWatch.Stop();
+                    AppDiagnostics.Exception("bookmark-preview-timeout", ex);
+                    result.Outcome = BatchItemOutcome.Failed;
+                    result.Reason = "解析作品超时：网络请求超时或被中断";
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
+                    row.Fail(DownloadReportService.ReasonText(result));
+                    _status.Text = $"[{i + 1}/{items.Count}] 解析超时：{item.Display}";
+                    _progress.Value = (i + 1) * 100.0 / items.Count;
+                    UpdateBatchStatus(results, i + 1, items.Count, "解析超时");
+                    continue;
+                }
+                catch (Exception ex)
+                {
+                    itemWatch.Stop();
+                    AppDiagnostics.Exception("bookmark-preview-failed", ex);
+                    result.Outcome = BatchItemOutcome.Failed;
+                    result.Reason = "解析作品失败：" + DownloadReportService.DescribeError(ex);
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
+                    row.Fail(DownloadReportService.ReasonText(result));
+                    _status.Text = $"[{i + 1}/{items.Count}] 解析失败：{item.Display}";
+                    _progress.Value = (i + 1) * 100.0 / items.Count;
+                    UpdateBatchStatus(results, i + 1, items.Count, "解析失败");
+                    continue;
+                }
+
+                row.UpdateTitle(preview.Title);
+                if (!string.IsNullOrWhiteSpace(preview.Title))
+                {
+                    result.Title = preview.Title;
+                }
+                if (!string.IsNullOrWhiteSpace(preview.Aid))
+                {
+                    result.Aid = preview.Aid;
+                }
+
+                _status.Text = $"[{i + 1}/{items.Count}] 正在下载 {preview.Title}";
+                UpdateBatchStatus(results, i + 1, items.Count, "下载中");
+                try
+                {
                     var progress = new Progress<DownloadProgress>(row.Update);
                     var folder = await AppServices.Instance.Downloader.DownloadAsync(
                         preview,
@@ -497,53 +664,242 @@ public sealed class BookmarksPage : Page, ISearchablePage
                         progress,
                         token
                     );
-                    succeeded++;
+                    itemWatch.Stop();
+                    result.Outcome = BatchItemOutcome.Downloaded;
+                    result.OutputFolder = folder;
+                    result.Reason = "";
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
                     row.Complete(folder);
                     _status.Text = $"[{i + 1}/{items.Count}] 完成：{folder}";
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
+                    itemWatch.Stop();
                     row.Cancelled();
-                    throw;
+                    result.Outcome = BatchItemOutcome.NotStarted;
+                    result.Reason = "用户停止批量下载，当前作品未完成";
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
+                    stopped = true;
+                    stopReason = "批量任务已停止，未开始下载";
+                    break;
                 }
                 catch (OperationCanceledException ex)
                 {
-                    // HttpClient timeout, not a user-requested stop.
-                    failed++;
+                    itemWatch.Stop();
                     AppDiagnostics.Exception("bookmark-download-timeout", ex);
-                    row.Fail("网络请求超时或被中断");
-                    _status.Text = $"[{i + 1}/{items.Count}] 超时：{item.Display}";
+                    result.Outcome = BatchItemOutcome.Failed;
+                    result.Reason = "下载超时：网络请求超时或被中断";
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
+                    row.Fail(DownloadReportService.ReasonText(result));
+                    _status.Text = $"[{i + 1}/{items.Count}] 下载超时：{item.Display}";
                 }
                 catch (Exception ex)
                 {
-                    failed++;
+                    itemWatch.Stop();
                     AppDiagnostics.Exception("bookmark-download-failed", ex);
-                    row.Fail(ex.Message);
-                    _status.Text = $"[{i + 1}/{items.Count}] 失败：{ex.Message}";
+                    result.Outcome = BatchItemOutcome.Failed;
+                    result.Reason = "下载失败：" + DownloadReportService.DescribeError(ex);
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
+                    row.Fail(DownloadReportService.ReasonText(result));
+                    _status.Text = $"[{i + 1}/{items.Count}] 下载失败：{item.Display}";
                 }
 
                 _progress.Value = (i + 1) * 100.0 / items.Count;
+                UpdateBatchStatus(results, i + 1, items.Count, "已处理");
             }
-
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.Exception("bookmark-batch-failed", ex);
+            stopped = true;
+            stopReason = "批量任务异常中断，未开始下载";
             Ui.ShowInfo(
                 _info,
-                $"批量下载结束：成功 {succeeded}，失败 {failed}。",
-                failed == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning
+                "批量下载异常中断：" + DownloadReportService.DescribeError(ex),
+                InfoBarSeverity.Error
             );
-        }
-        catch (OperationCanceledException)
-        {
-            Ui.ShowInfo(_info, "已停止批量下载。", InfoBarSeverity.Warning);
         }
         finally
         {
+            foreach (var result in results.Where(r =>
+                r.Outcome == BatchItemOutcome.NotStarted && string.IsNullOrEmpty(r.Reason)))
+            {
+                result.Reason = stopReason;
+                result.FinishedAt ??= DateTime.Now;
+            }
+
+            var report = DownloadReportService.WriteBatchReport(
+                AppServices.Instance.Settings.DownloadDirectory,
+                results,
+                startedAt,
+                stopped
+            );
+            _lastResults = results;
+            _reportPanel.ShowReport(report);
+            ShowFailures(results);
+            if (!stopped)
+            {
+                _progress.Value = 100;
+            }
+
+            var summary =
+                $"批量下载结束：已下载 {report.DownloadedCount}，下载失败 {report.FailedCount}"
+                + (report.NotStartedCount > 0 ? $"，未下载 {report.NotStartedCount}" : "")
+                + "。";
+            var reportNote = string.IsNullOrEmpty(report.ReportPath)
+                ? report.WriteError is { Length: > 0 }
+                    ? $" 报告写入失败：{report.WriteError}"
+                    : ""
+                : $" 报告：{Path.GetFileName(report.ReportPath)}";
+            _batchStatus.Text = summary + reportNote;
+            _status.Text = summary + reportNote;
+            Ui.ShowInfo(
+                _info,
+                summary + reportNote,
+                report.FailedCount + report.NotStartedCount == 0
+                    ? InfoBarSeverity.Success
+                    : InfoBarSeverity.Warning
+            );
+
+            if (App.MainWindow is MainWindow main)
+            {
+                main.NotifyDownloadCompleted();
+            }
+
             PowerKeepAwake.Release();
             _cts.Dispose();
             _cts = null;
             _cancel.IsEnabled = false;
             UpdateButtons();
-            UpdateSelectionStatus();
             UpdateCounts();
+            try
+            {
+                _reportPanel.Root.StartBringIntoView();
+            }
+            catch
+            {
+                // Scroll is best effort.
+            }
         }
+    }
+
+    private void UpdateBatchStatus(
+        IReadOnlyList<BatchItemResult> results,
+        int processed,
+        int total,
+        string stage
+    )
+    {
+        var done = results.Count(r => r.Outcome == BatchItemOutcome.Downloaded);
+        var failed = results.Count(r => r.Outcome == BatchItemOutcome.Failed);
+        var pending = Math.Max(0, total - processed);
+        var text = $"{stage} · 已处理 {processed} / {total} · 已下载 {done} · 下载失败 {failed}";
+        if (pending > 0)
+        {
+            text += $" · 待处理 {pending}";
+        }
+        _batchStatus.Text = text;
+    }
+
+    private void ShowFailures(IReadOnlyList<BatchItemResult> results)
+    {
+        _failuresHost.Children.Clear();
+        var failed = results.Where(r => r.Outcome != BatchItemOutcome.Downloaded)
+            .OrderBy(r => r.Index)
+            .ToList();
+        if (failed.Count == 0)
+        {
+            _failuresCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        const int displayLimit = 40;
+        foreach (var item in failed.Take(displayLimit))
+        {
+            _failuresHost.Children.Add(BuildFailureRow(item));
+        }
+        if (failed.Count > displayLimit)
+        {
+            _failuresHost.Children.Add(
+                Ui.Secondary(
+                    $"另有 {failed.Count - displayLimit} 项未在此展开，请打开上方下载报告查看完整清单。",
+                    12
+                )
+            );
+        }
+        _failuresCard.Visibility = Visibility.Visible;
+    }
+
+    private FrameworkElement BuildFailureRow(BatchItemResult item)
+    {
+        var isFailed = item.Outcome == BatchItemOutcome.Failed;
+        var titleText = string.IsNullOrWhiteSpace(item.Title)
+            ? $"aid {item.Aid}"
+            : item.Title;
+        var reasonText = DownloadReportService.ReasonText(item);
+
+        var icon = new FontIcon
+        {
+            Glyph = isFailed ? "\uE7BA" : "\uE711",
+            FontSize = 13,
+            Foreground = Ui.DangerTextBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var badge = new Border
+        {
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(9),
+            Background = Ui.DangerSoftBrush,
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = icon,
+        };
+
+        var text = new StackPanel { Spacing = 2 };
+        text.Children.Add(Ui.Text(titleText, 13, bold: true));
+        var reason = Ui.Secondary(reasonText, 12);
+        reason.Foreground = Ui.DangerTextBrush;
+        text.Children.Add(reason);
+
+        var grid = new Grid { ColumnSpacing = 10 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+        );
+        grid.Children.Add(badge);
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        return new Border
+        {
+            Padding = new Thickness(0, 7, 0, 7),
+            BorderBrush = Ui.DividerBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = grid,
+        };
+    }
+
+    private void ClearFinishedQueue()
+    {
+        if (_cts != null)
+        {
+            return;
+        }
+        foreach (
+            var child in _queueHost.Children
+                .OfType<FrameworkElement>()
+                .Where(c => c.Tag is QueueRow row
+                    && row.State is QueueState.Completed or QueueState.Failed or QueueState.Cancelled)
+                .ToList()
+        )
+        {
+            _queueHost.Children.Remove(child);
+        }
+        UpdateCounts();
     }
 }

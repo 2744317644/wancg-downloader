@@ -135,6 +135,11 @@ public static class Ui
             Dark ? Color.FromArgb(42, 248, 113, 113) : Color.FromArgb(24, 220, 38, 38)
         );
 
+    public static Brush DangerTextBrush =>
+        new SolidColorBrush(
+            Dark ? Color.FromArgb(255, 248, 113, 113) : Color.FromArgb(255, 185, 28, 28)
+        );
+
     /// <summary>
     /// Overrides the handful of WinUI accent resources that controls use.
     /// Call once, before the main window is created.

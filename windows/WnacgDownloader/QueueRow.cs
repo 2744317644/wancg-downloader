@@ -23,6 +23,8 @@ public sealed class QueueRow
     private readonly Button _open;
     private readonly FontIcon _statusIcon;
     private string? _folder;
+    private long _lastBytes;
+    private DateTime _lastSampleUtc;
 
     public Border Root { get; }
     public QueueState State { get; private set; } = QueueState.Waiting;
@@ -140,9 +142,31 @@ public sealed class QueueRow
                 _bar.Value = progress.Fraction * 100;
             }
 
+            var speed = "";
+            var now = DateTime.UtcNow;
+            if (progress.Total > 0)
+            {
+                if (_lastSampleUtc != default && (now - _lastSampleUtc).TotalSeconds >= 0.35)
+                {
+                    var seconds = (now - _lastSampleUtc).TotalSeconds;
+                    var bytesPerSecond = (progress.Bytes - _lastBytes) / seconds;
+                    if (bytesPerSecond > 0)
+                    {
+                        speed = $"  ·  {FormatBytes((long)bytesPerSecond)}/s";
+                    }
+                    _lastBytes = progress.Bytes;
+                    _lastSampleUtc = now;
+                }
+                else if (_lastSampleUtc == default)
+                {
+                    _lastBytes = progress.Bytes;
+                    _lastSampleUtc = now;
+                }
+            }
+
             _status.Text =
                 progress.Total > 0
-                    ? $"{progress.Status}  ·  {FormatBytes(progress.Bytes)}"
+                    ? $"{progress.Status}  ·  {FormatBytes(progress.Bytes)}{speed}"
                     : progress.Status;
         });
     }
@@ -154,6 +178,7 @@ public sealed class QueueRow
         Ui.OnUI(() =>
         {
             _bar.IsIndeterminate = false;
+            _bar.ShowError = false;
             _bar.Value = 100;
             _status.Text = "下载完成：" + folder;
             _status.Foreground = Ui.AccentTextBrush;
@@ -170,10 +195,11 @@ public sealed class QueueRow
         {
             _bar.IsIndeterminate = false;
             _bar.ShowError = true;
-            _bar.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 113, 113));
+            _bar.Foreground = Ui.DangerTextBrush;
             _status.Text = "失败：" + message;
-            _status.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 113, 113));
+            _status.Foreground = Ui.DangerTextBrush;
             _statusIcon.Glyph = "\uE7BA";
+            _statusIcon.Foreground = Ui.DangerTextBrush;
             _cancel.Visibility = Visibility.Collapsed;
         });
     }
@@ -184,6 +210,7 @@ public sealed class QueueRow
         Ui.OnUI(() =>
         {
             _bar.IsIndeterminate = false;
+            _bar.ShowError = false;
             _status.Text = "已取消";
             _statusIcon.Glyph = "\uE711";
             _cancel.Visibility = Visibility.Collapsed;
