@@ -9,6 +9,7 @@ namespace WnacgDownloader.Core;
 public enum BatchItemOutcome
 {
     Downloaded,
+    Skipped,
     Failed,
     NotStarted,
 }
@@ -39,6 +40,7 @@ public sealed class BatchDownloadReport
     public string? WriteError { get; set; }
     public int TotalCount { get; set; }
     public int DownloadedCount { get; set; }
+    public int SkippedCount { get; set; }
     public int FailedCount { get; set; }
     public int NotStartedCount { get; set; }
 
@@ -72,6 +74,7 @@ public static class DownloadReportService
         public bool Stopped { get; set; }
         public int Total { get; set; }
         public int Downloaded { get; set; }
+        public int Skipped { get; set; }
         public int Failed { get; set; }
         public int NotStarted { get; set; }
         public string DownloadDirectory { get; set; } = "";
@@ -95,6 +98,7 @@ public static class DownloadReportService
             Items = items.ToList(),
             TotalCount = items.Count,
             DownloadedCount = items.Count(i => i.Outcome == BatchItemOutcome.Downloaded),
+            SkippedCount = items.Count(i => i.Outcome == BatchItemOutcome.Skipped),
             FailedCount = items.Count(i => i.Outcome == BatchItemOutcome.Failed),
             NotStartedCount = items.Count(i => i.Outcome == BatchItemOutcome.NotStarted),
         };
@@ -132,6 +136,7 @@ public static class DownloadReportService
                     Stopped = report.Stopped,
                     Total = report.TotalCount,
                     Downloaded = report.DownloadedCount,
+                    Skipped = report.SkippedCount,
                     Failed = report.FailedCount,
                     NotStarted = report.NotStartedCount,
                     DownloadDirectory = baseDir,
@@ -186,6 +191,7 @@ public static class DownloadReportService
                 CsvPath = !string.IsNullOrWhiteSpace(meta.CsvPath) && File.Exists(meta.CsvPath) ? meta.CsvPath : null,
                 TotalCount = meta.Total,
                 DownloadedCount = meta.Downloaded,
+                SkippedCount = meta.Skipped,
                 FailedCount = meta.Failed,
                 NotStartedCount = meta.NotStarted,
             };
@@ -232,6 +238,7 @@ public static class DownloadReportService
         return item.Outcome switch
         {
             BatchItemOutcome.Downloaded => "",
+            BatchItemOutcome.Skipped => "本地已存在，已跳过",
             BatchItemOutcome.Failed => "未知原因",
             _ => "批量任务已结束，但这一项没有开始下载。",
         };
@@ -302,15 +309,17 @@ public static class DownloadReportService
         sb.AppendLine($"任务状态：{(report.Stopped ? "用户手动停止" : "已完成")}");
         sb.AppendLine(
             $"统计：共 {report.TotalCount} 项，已下载 {report.DownloadedCount} 项，"
-                + $"下载失败 {report.FailedCount} 项，未下载 {report.NotStartedCount} 项"
+                + $"已跳过 {report.SkippedCount} 项，下载失败 {report.FailedCount} 项，"
+                + $"未下载 {report.NotStartedCount} 项"
         );
         sb.AppendLine();
-        sb.AppendLine("说明：“已下载”表示作品已保存到本地；“下载失败”表示解析或下载过程中出错；“未下载”表示任务被停止后尚未开始。");
+        sb.AppendLine("说明：“已下载”表示本次新保存到本地；“已跳过”表示本地已有相同作品，未重复下载；“下载失败”表示解析或下载过程中出错；“未下载”表示任务被停止后尚未开始。");
         sb.AppendLine();
 
         AppendSection(sb, "一、已下载", report, BatchItemOutcome.Downloaded);
-        AppendSection(sb, "二、下载失败", report, BatchItemOutcome.Failed);
-        AppendSection(sb, "三、未下载（任务停止或异常中断）", report, BatchItemOutcome.NotStarted);
+        AppendSection(sb, "二、已跳过（本地已存在）", report, BatchItemOutcome.Skipped);
+        AppendSection(sb, "三、下载失败", report, BatchItemOutcome.Failed);
+        AppendSection(sb, "四、未下载（任务停止或异常中断）", report, BatchItemOutcome.NotStarted);
 
         return sb.ToString();
     }
@@ -336,11 +345,11 @@ public static class DownloadReportService
             sb.AppendLine($"{item.Index}. {title}");
             sb.AppendLine($"   aid：{item.Aid}");
             sb.AppendLine($"   链接：{item.Url}");
-            if (item.Outcome == BatchItemOutcome.Downloaded)
+            if (item.Outcome is BatchItemOutcome.Downloaded or BatchItemOutcome.Skipped)
             {
                 sb.AppendLine($"   保存位置：{item.OutputFolder}");
             }
-            else
+            if (item.Outcome != BatchItemOutcome.Downloaded)
             {
                 sb.AppendLine($"   原因：{ReasonText(item)}");
             }
@@ -362,6 +371,7 @@ public static class DownloadReportService
             var state = item.Outcome switch
             {
                 BatchItemOutcome.Downloaded => "已下载",
+                BatchItemOutcome.Skipped => "已跳过",
                 BatchItemOutcome.Failed => "下载失败",
                 _ => "未下载",
             };

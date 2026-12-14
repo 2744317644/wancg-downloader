@@ -134,10 +134,11 @@ public sealed class ReportPanel
         }
 
         var state = _report.Stopped ? " · 已手动停止" : "";
+        var skipped = _report.SkippedCount > 0 ? $"，已跳过 {_report.SkippedCount}" : "";
         var notStarted = _report.NotStartedCount > 0 ? $"，未下载 {_report.NotStartedCount}" : "";
         _summary.Text =
             $"{_report.FinishedAt:yyyy-MM-dd HH:mm} 完成 · 共 {_report.TotalCount} 项"
-            + $"：已下载 {_report.DownloadedCount}，下载失败 {_report.FailedCount}{notStarted}{state}";
+            + $"：已下载 {_report.DownloadedCount}{skipped}，下载失败 {_report.FailedCount}{notStarted}{state}";
         _path.Text = $"报告已保存：{_report.ReportPath}";
         ToolTipService.SetToolTip(_path, _report.ReportPath);
 

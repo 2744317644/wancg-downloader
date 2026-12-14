@@ -264,8 +264,23 @@ public sealed class DownloadPage : Page
         }
     }
 
-    private void StartDownload(AlbumPreview preview)
+    private async void StartDownload(AlbumPreview preview)
     {
+        var existing = await ExistingDownloadService.FindAsync(
+            AppServices.Instance.Settings,
+            preview.Aid,
+            preview.Title
+        );
+        if (existing != null)
+        {
+            Ui.ShowInfo(
+                _info,
+                $"本地已存在，已跳过：{existing.Title}",
+                InfoBarSeverity.Informational
+            );
+            return;
+        }
+
         var row = new QueueRow(preview.Title, preview.PageUrl);
         _queueHost.Children.Insert(0, row.Root);
         _queueEmpty.Visibility = Visibility.Collapsed;

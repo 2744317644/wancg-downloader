@@ -570,6 +570,15 @@ public sealed class BookmarksPage : Page, ISearchablePage
         var stopped = false;
         var stopReason = "批量任务未执行";
         PowerKeepAwake.Acquire();
+        var existingItems = new List<LibraryItem>();
+        try
+        {
+            existingItems = await Task.Run(() => LibraryStore.Scan(AppServices.Instance.Settings));
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.Exception("existing-scan", ex);
+        }
 
         try
         {
@@ -604,6 +613,24 @@ public sealed class BookmarksPage : Page, ISearchablePage
                 }
 
                 UpdateCounts();
+                var existing = ExistingDownloadService.Find(existingItems, item.Aid, item.Title);
+                if (existing != null)
+                {
+                    row.UpdateTitle(existing.Title);
+                    row.Skip(existing.FolderPath);
+                    result.Outcome = BatchItemOutcome.Skipped;
+                    result.Title = existing.Title;
+                    result.Aid = string.IsNullOrWhiteSpace(existing.Aid) ? item.Aid : existing.Aid;
+                    result.OutputFolder = existing.FolderPath;
+                    result.Reason = "本地已存在，已跳过";
+                    result.Seconds = 0;
+                    result.FinishedAt = DateTime.Now;
+                    _status.Text = $"[{i + 1}/{items.Count}] 本地已存在，跳过：{existing.Title}";
+                    _progress.Value = (i + 1) * 100.0 / items.Count;
+                    UpdateBatchStatus(results, i + 1, items.Count, "已跳过");
+                    continue;
+                }
+
                 _status.Text = $"[{i + 1}/{items.Count}] 正在解析 {item.Display}";
                 UpdateBatchStatus(results, i, items.Count, "解析中");
                 var itemWatch = Stopwatch.StartNew();
@@ -663,6 +690,31 @@ public sealed class BookmarksPage : Page, ISearchablePage
                     result.Aid = preview.Aid;
                 }
 
+                var existingAfterPreview = ExistingDownloadService.Find(
+                    existingItems,
+                    preview.Aid,
+                    preview.Title
+                );
+                if (existingAfterPreview != null)
+                {
+                    itemWatch.Stop();
+                    row.UpdateTitle(existingAfterPreview.Title);
+                    row.Skip(existingAfterPreview.FolderPath);
+                    result.Outcome = BatchItemOutcome.Skipped;
+                    result.Title = existingAfterPreview.Title;
+                    result.Aid = string.IsNullOrWhiteSpace(existingAfterPreview.Aid)
+                        ? preview.Aid
+                        : existingAfterPreview.Aid;
+                    result.OutputFolder = existingAfterPreview.FolderPath;
+                    result.Reason = "本地已存在，已跳过";
+                    result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
+                    result.FinishedAt = DateTime.Now;
+                    _status.Text = $"[{i + 1}/{items.Count}] 本地已存在，跳过：{existingAfterPreview.Title}";
+                    _progress.Value = (i + 1) * 100.0 / items.Count;
+                    UpdateBatchStatus(results, i + 1, items.Count, "已跳过");
+                    continue;
+                }
+
                 _status.Text = $"[{i + 1}/{items.Count}] 正在下载 {preview.Title}";
                 UpdateBatchStatus(results, i + 1, items.Count, "下载中");
                 try
@@ -681,6 +733,14 @@ public sealed class BookmarksPage : Page, ISearchablePage
                     result.Seconds = Math.Round(itemWatch.Elapsed.TotalSeconds, 1);
                     result.FinishedAt = DateTime.Now;
                     row.Complete(folder);
+                    existingItems.Add(
+                        new LibraryItem
+                        {
+                            Aid = preview.Aid,
+                            Title = preview.Title,
+                            FolderPath = folder,
+                        }
+                    );
                     _status.Text = $"[{i + 1}/{items.Count}] 完成：{folder}";
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -756,8 +816,11 @@ public sealed class BookmarksPage : Page, ISearchablePage
                 _progress.Value = 100;
             }
 
+            var skippedNote = report.SkippedCount > 0
+                ? $"，已跳过 {report.SkippedCount}"
+                : "";
             var summary =
-                $"批量下载结束：已下载 {report.DownloadedCount}，下载失败 {report.FailedCount}"
+                $"批量下载结束：已下载 {report.DownloadedCount}{skippedNote}，下载失败 {report.FailedCount}"
                 + (report.NotStartedCount > 0 ? $"，未下载 {report.NotStartedCount}" : "")
                 + "。";
             var reportNote = string.IsNullOrEmpty(report.ReportPath)
@@ -805,9 +868,12 @@ public sealed class BookmarksPage : Page, ISearchablePage
     )
     {
         var done = results.Count(r => r.Outcome == BatchItemOutcome.Downloaded);
+        var skipped = results.Count(r => r.Outcome == BatchItemOutcome.Skipped);
         var failed = results.Count(r => r.Outcome == BatchItemOutcome.Failed);
         var pending = Math.Max(0, total - processed);
-        var text = $"{stage} · 已处理 {processed} / {total} · 已下载 {done} · 下载失败 {failed}";
+        var text = $"{stage} · 已处理 {processed} / {total} · 已下载 {done}"
+            + (skipped > 0 ? $" · 已跳过 {skipped}" : "")
+            + $" · 下载失败 {failed}";
         if (pending > 0)
         {
             text += $" · 待处理 {pending}";
@@ -818,7 +884,8 @@ public sealed class BookmarksPage : Page, ISearchablePage
     private void ShowFailures(IReadOnlyList<BatchItemResult> results)
     {
         _failuresHost.Children.Clear();
-        var failed = results.Where(r => r.Outcome != BatchItemOutcome.Downloaded)
+        var failed = results
+            .Where(r => r.Outcome is BatchItemOutcome.Failed or BatchItemOutcome.NotStarted)
             .OrderBy(r => r.Index)
             .ToList();
         if (failed.Count == 0)
@@ -904,7 +971,7 @@ public sealed class BookmarksPage : Page, ISearchablePage
             var child in _queueHost.Children
                 .OfType<FrameworkElement>()
                 .Where(c => c.Tag is QueueRow row
-                    && row.State is QueueState.Completed or QueueState.Failed or QueueState.Cancelled)
+                    && row.State is QueueState.Completed or QueueState.Failed or QueueState.Cancelled or QueueState.Skipped)
                 .ToList()
         )
         {

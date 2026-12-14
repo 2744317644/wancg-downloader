@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -189,7 +189,7 @@ public sealed class SettingsPage : Page
             VerticalAlignment = VerticalAlignment.Center,
         };
         versionRow.Children.Add(Ui.Text("版本", 13));
-        versionRow.Children.Add(Ui.Pill("v1.0.26", accent: true));
+        versionRow.Children.Add(Ui.Pill("v1.0.27", accent: true));
         stack.Children.Add(versionRow);
         stack.Children.Add(
             Ui.Secondary("如果下载中途停止或窗口异常，可打开日志查看详细信息。", 12)

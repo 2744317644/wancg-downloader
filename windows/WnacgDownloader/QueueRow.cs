@@ -12,6 +12,7 @@ public enum QueueState
     Completed,
     Failed,
     Cancelled,
+    Skipped,
 }
 
 public sealed class QueueRow
@@ -181,6 +182,23 @@ public sealed class QueueRow
             _bar.ShowError = false;
             _bar.Value = 100;
             _status.Text = "下载完成：" + folder;
+            _status.Foreground = Ui.AccentTextBrush;
+            _statusIcon.Glyph = "\uE73E";
+            _cancel.Visibility = Visibility.Collapsed;
+            _open.IsEnabled = true;
+        });
+    }
+
+    public void Skip(string existingFolder)
+    {
+        _folder = existingFolder;
+        SetState(QueueState.Skipped);
+        Ui.OnUI(() =>
+        {
+            _bar.IsIndeterminate = false;
+            _bar.ShowError = false;
+            _bar.Value = 100;
+            _status.Text = "已跳过：本地已存在";
             _status.Foreground = Ui.AccentTextBrush;
             _statusIcon.Glyph = "\uE73E";
             _cancel.Visibility = Visibility.Collapsed;
