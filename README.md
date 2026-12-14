@@ -161,7 +161,7 @@ open WnacgDownloader.xcodeproj
 
 ## Windows Web UI
 
-双击 **`启动下载.bat`**，会自动启动本地服务并打开网页。在网页里粘贴作品链接，右侧会显示封面和详情预览，任务区实时显示：
+双击 **`start-download.bat`**，会自动启动本地服务并打开网页。在网页里粘贴作品链接，右侧会显示封面和详情预览，任务区实时显示：
 
 - ZIP 下载进度、速度与大小
 - PDF 生成进度（第几页 / 共几页）
@@ -192,9 +192,9 @@ downloads/
 
 ## 快速开始
 
-1. 双击 **`启动下载.bat`**（走系统代理，最通用）；
-   如果没开代理，双击 **`启动下载-直连.bat`**（DoH 直连，见下文）；
-   iPhone / iPad 用 **`启动下载-手机.bat`**，然后看“iPhone / iPad 使用”；
+1. 双击 **`start-download.bat`**（走系统代理，最通用）；
+   如果没开代理，双击 **`start-download-direct.bat`**（DoH 直连，见下文）；
+   iPhone / iPad 用 **`start-download-mobile.bat`**，然后看“iPhone / iPad 使用”；
 2. 浏览器自动打开 <http://127.0.0.1:8765/>（端口被占用时会自动顺延）；
 3. 粘贴一个或多个作品链接（一行一个），点击“开始下载”；
 4. 任务卡片会实时刷新下载 / PDF 进度；
@@ -209,8 +209,8 @@ downloads/
 > 不要双击 `batch_bookmarks.py`。Windows 默认不一定把 `.py` 关联到 Python，
 > 会弹出“选择打开方式”。请双击下面的 `.bat` 启动器，由它自动寻找 Python。
 
-1. 双击 **`批量下载书签.bat`**，把书签 HTML 拖进窗口；
-2. 或双击 **`批量下载书签-直连.bat`**（DoH 直连）；
+1. 双击 **`batch-bookmarks.bat`**，把书签 HTML 拖进窗口；
+2. 或双击 **`batch-bookmarks-direct.bat`**（DoH 直连）；
 3. 脚本会先解析书签里的 wnacg 作品，去重后逐个下载；
 4. 结束后在控制台和 `downloads/batch_report.txt` 里列出：
    - 成功作品及 ZIP/PDF 路径；
@@ -294,7 +294,7 @@ python .\wnacg_web.py --direct             # DoH 直连，不用代理
 
 使用方式：
 
-- 双击 **`启动下载-直连.bat`**；
+- 双击 **`start-download-direct.bat`**；
 - 或命令行：
 
   ```powershell
@@ -333,7 +333,7 @@ https://doh.pub/dns-query
 
 ### 方案一：添加到主屏幕（现在就能用）
 
-1. 在电脑上双击 **`启动下载-手机.bat`**（直连 + 监听局域网）；
+1. 在电脑上双击 **`start-download-mobile.bat`**（直连 + 监听局域网）；
 2. 启动窗口会显示类似：
 
    ```text

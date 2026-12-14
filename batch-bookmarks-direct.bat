@@ -1,10 +1,9 @@
 @echo off
-chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
 set "BOOKMARK=%~1"
-if not defined BOOKMARK set /p "BOOKMARK=请把书签 HTML 文件拖到这里，或输入完整路径: "
+if not defined BOOKMARK set /p "BOOKMARK=Drag the bookmarks HTML file here, or enter its full path: "
 if not defined BOOKMARK goto nofile
 
 set "PY=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
@@ -32,20 +31,20 @@ goto done
 
 :nopython
 echo.
-echo 未找到 Python 3。
-echo 请安装 Python 3，安装时勾选 Add python.exe to PATH。
+echo Python 3 was not found.
+echo Install Python 3 and enable "Add python.exe to PATH" during setup.
 echo.
 pause
 exit /b 1
 
 :nofile
 echo.
-echo 没有提供书签文件。
+echo No bookmarks HTML file was provided.
 echo.
 pause
 exit /b 1
 
 :done
 echo.
-echo 完成，报告在 downloads\batch_report.txt
+echo Finished. Report: downloads\batch_report.txt
 pause
