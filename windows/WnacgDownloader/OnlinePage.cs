@@ -542,7 +542,7 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
     {
         var image = new Image
         {
-            Stretch = Stretch.UniformToFill,
+            Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -553,6 +553,20 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
             Background = Ui.AccentSoftBrush,
             Child = image,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        // Online covers are portrait 3:4. Give the tile the same aspect ratio
+        // as the actual column width so the image is never cropped.
+        cover.SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width <= 1)
+            {
+                return;
+            }
+            var height = Math.Round(e.NewSize.Width * 4.0 / 3.0);
+            if (Math.Abs(cover.Height - height) > 0.5)
+            {
+                cover.Height = height;
+            }
         };
         var placeholder = new FontIcon
         {
