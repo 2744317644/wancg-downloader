@@ -24,7 +24,8 @@ public sealed class MainWindow : Window
     private LibraryPage? _libraryPage;
     private DownloadsPage? _downloadsPage;
     private ReadingPage? _readingPage;
-    private BookmarksPage? _bookmarksPage;
+    private FavoritesPage? _favoritesPage;
+    private OnlinePage? _onlinePage;
     private SettingsPage? _settingsPage;
 
     private string _currentTag = "library";
@@ -136,7 +137,9 @@ public sealed class MainWindow : Window
         Closed += (_, _) => _readerWindow?.Close();
     }
 
-    private Page? CurrentPage => _pageHost.Children.FirstOrDefault() as Page;
+    private Page? CurrentPage =>
+        _pageHost.Children.OfType<Page>()
+            .FirstOrDefault(p => p.Visibility == Visibility.Visible);
 
     /// <summary>
     /// The default 1440x960 is expressed in DIPs; AppWindow.Resize expects
@@ -192,9 +195,10 @@ public sealed class MainWindow : Window
 
         _railItems.Margin = new Thickness(0, 2, 0, 0);
         AddRailItem("library", "作品库", "\uE8F1");
+        AddRailItem("online", "在线", "\uE774");
         AddRailItem("downloads", "下载", "\uE896");
         AddRailItem("reading", "阅读", "\uE736");
-        AddRailItem("bookmarks", "收藏", "\uE8A4");
+        AddRailItem("favorites", "收藏", "\uE734");
         Grid.SetRow(_railItems, 0);
         railRoot.Children.Add(_railItems);
 
@@ -408,18 +412,23 @@ public sealed class MainWindow : Window
     {
         var navWatch = System.Diagnostics.Stopwatch.StartNew();
         _returnTag = null;
+        if (tag != _currentTag)
+        {
+            _searchBox.Text = "";
+        }
         _currentTag = tag;
 
         // Update the chrome before swapping the page, otherwise the previous
         // page's top bar can stay composited over the new page for a frame.
-        var showSearch = tag is "library" or "reading" or "bookmarks";
+        var showSearch = tag is "library" or "reading" or "favorites" or "online";
         _topBar.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
         _searchBox.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
         _addButton.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
         _searchBox.PlaceholderText = tag switch
         {
             "reading" => "搜索阅读记录与作品…",
-            "bookmarks" => "搜索收藏…",
+            "favorites" => "搜索收藏夹…",
+            "online" => "搜索在线作品…",
             _ => "搜索作品、文件夹…",
         };
 
@@ -448,7 +457,11 @@ public sealed class MainWindow : Window
             searchable.ApplySearch(_searchBox.Text.Trim());
         }
 
-        if (isNewPage && page is IRefreshablePage refreshable && tag is "library" or "reading")
+        if (
+            isNewPage
+            && page is IRefreshablePage refreshable
+            && tag is "library" or "reading" or "online" or "favorites"
+        )
         {
             _ = refreshable.RefreshAsync();
         }
@@ -510,7 +523,8 @@ public sealed class MainWindow : Window
         {
             "downloads" => _downloadsPage ??= new DownloadsPage(),
             "reading" => _readingPage ??= new ReadingPage(),
-            "bookmarks" => _bookmarksPage ??= new BookmarksPage(),
+            "favorites" => _favoritesPage ??= new FavoritesPage(),
+            "online" => _onlinePage ??= new OnlinePage(),
             "settings" => _settingsPage ??= new SettingsPage(),
             _ => _libraryPage ??= new LibraryPage(),
         };
@@ -559,6 +573,36 @@ public sealed class MainWindow : Window
         }
     }
 
+    public async Task OpenOnlineReaderAsync(
+        string aid,
+        string title,
+        string pageUrl,
+        int startIndex = 0
+    )
+    {
+        var urls = await AppServices.Instance.Client.GetPageUrlsAsync(aid, CancellationToken.None);
+        if (urls.Count == 0)
+        {
+            throw new WnacgException("阅读页没有图片。");
+        }
+
+        _readerWindow?.Close();
+        var reader = new ReaderWindow(
+            aid,
+            title,
+            urls,
+            Math.Clamp(startIndex, 0, urls.Count - 1),
+            pageUrl,
+            () =>
+            {
+                _readerWindow = null;
+                _favoritesPage?.Refresh();
+            }
+        );
+        _readerWindow = reader;
+        reader.Activate();
+    }
+
     private static void ResetScroll(DependencyObject root)
     {
         var count = VisualTreeHelper.GetChildrenCount(root);
@@ -584,5 +628,10 @@ public sealed class MainWindow : Window
     public void NotifyDownloadCompleted()
     {
         RefreshLibrary();
+    }
+
+    public void NotifyFavoritesChanged()
+    {
+        _favoritesPage?.Refresh();
     }
 }

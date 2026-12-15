@@ -5,9 +5,9 @@ using System.Text.RegularExpressions;
 namespace WnacgDownloader.Core;
 
 /// <summary>
-/// Minimal PDF 1.4 writer with one full-bleed image per page: JPEG bytes are
-/// embedded untouched via DCTDecode, PNG stays lossless via FlateDecode, and
-/// WebP pages are decoded and re-encoded as PNG first.
+/// Minimal PDF 1.4 writer: every page is one full-bleed JPEG image embedded
+/// with DCTDecode, so no extra PDF library is required and JPEG bytes are
+/// never re-encoded.
 /// </summary>
 public static class PdfBuilder
 {
@@ -97,20 +97,6 @@ public static class PdfBuilder
                         );
                         pages++;
                     }
-                    else if (WebpPdf.TryRead(data, out var webp) && webp != null)
-                    {
-                        // Some ZIP downloads mix a few WebP pages into a
-                        // JPEG set. ImageSharp decodes them to PNG, then the
-                        // same lossless FlateDecode path embeds the page.
-                        writer.AddPngPage(
-                            webp.Width,
-                            webp.Height,
-                            webp.IsGray,
-                            webp.ColorStream,
-                            webp.AlphaStream
-                        );
-                        pages++;
-                    }
                     else
                     {
                         skipped++;
@@ -133,7 +119,7 @@ public static class PdfBuilder
                 if (pages == 0)
                 {
                     throw new WnacgException(
-                        "所有图片都不是可嵌入的 JPEG/PNG/WebP，PDF 未生成。"
+                        "所有图片都不是可嵌入的 JPEG/PNG，PDF 未生成。"
                     );
                 }
 

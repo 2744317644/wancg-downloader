@@ -1,4 +1,5 @@
 using System.IO;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -22,6 +23,19 @@ public sealed class DownloadsPage : Page
     private readonly TextBlock _queueSummary = Ui.Secondary("暂无下载任务。", 12);
     private readonly Button _clearQueue = Ui.SecondaryButton("清空记录");
     private readonly ReportPanel _reportPanel;
+    private readonly BookmarkBatchPanel _batch = new();
+    private readonly StackPanel _linkHost = new() { Spacing = 20 };
+    private readonly Segmented _modeSwitch = new()
+    {
+        Items =
+        {
+            new SegmentedItem { Content = "链接下载" },
+            new SegmentedItem { Content = "书签批量" },
+        },
+        SelectedIndex = 0,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
+    private ScrollViewer _scroll = null!;
     private StackPanel _queueSection = null!;
     private readonly Border _queueEmpty = Ui.EmptyState(
         "\uE896",
@@ -33,6 +47,11 @@ public sealed class DownloadsPage : Page
 
     public void FocusUrl()
     {
+        if (_modeSwitch.SelectedIndex != 0)
+        {
+            _modeSwitch.SelectedIndex = 0;
+        }
+        _scroll.ChangeView(null, 0, null, true);
         _urlBox.Focus(FocusState.Programmatic);
         _urlBox.SelectAll();
     }
@@ -58,18 +77,22 @@ public sealed class DownloadsPage : Page
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         stack.Children.Add(
-            Ui.PageHeader("下载作品")
+            Ui.PageHeader("下载")
         );
-        stack.Children.Add(BuildInputCard());
-        stack.Children.Add(_info);
-        stack.Children.Add(_previewHost);
+        stack.Children.Add(_modeSwitch);
+        _linkHost.Children.Add(BuildInputCard());
+        _linkHost.Children.Add(_info);
+        _linkHost.Children.Add(_previewHost);
 
         _queueSection = BuildQueueSection();
-        stack.Children.Add(_queueSection);
-        stack.Children.Add(_reportPanel.Root);
+        _linkHost.Children.Add(_queueSection);
+        _linkHost.Children.Add(_reportPanel.Root);
+        stack.Children.Add(_linkHost);
+        _batch.Root.Visibility = Visibility.Collapsed;
+        stack.Children.Add(_batch.Root);
 
         page.Children.Add(stack);
-        var scroll = new ScrollViewer
+        _scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -77,7 +100,17 @@ public sealed class DownloadsPage : Page
             Background = Ui.PageBackground,
             Content = page,
         };
-        Content = scroll;
+        Content = _scroll;
+        _modeSwitch.SelectionChanged += (_, _) => ApplyMode();
+        ApplyMode();
+    }
+
+    private void ApplyMode()
+    {
+        var batch = _modeSwitch.SelectedIndex == 1;
+        _linkHost.Visibility = batch ? Visibility.Collapsed : Visibility.Visible;
+        _batch.Root.Visibility = batch ? Visibility.Visible : Visibility.Collapsed;
+        _scroll.ChangeView(null, 0, null, true);
     }
 
     private StackPanel BuildQueueSection()

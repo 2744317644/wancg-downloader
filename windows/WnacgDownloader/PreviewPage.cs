@@ -24,6 +24,8 @@ public sealed class PreviewPage : Page
 
     private readonly InfoBar _info = Ui.Info();
     private readonly Button _downloadButton = Ui.AccentButton("下载到本地");
+    private readonly Button _onlineButton = Ui.SecondaryButton("在线阅读");
+    private readonly Button _favoriteButton = Ui.SecondaryButton("收藏");
     private readonly Button _modeButton = new() { Content = "单页模式" };
     private readonly Grid _imagesGrid = new() { ColumnSpacing = 4 };
     private readonly Image _leftImage = new()
@@ -79,8 +81,13 @@ public sealed class PreviewPage : Page
         };
         _modeButton.Click += (_, _) => ToggleMode();
         _downloadButton.Click += async (_, _) => await DownloadAsync();
+        _onlineButton.Click += async (_, _) => await OpenOnlineAsync();
+        _favoriteButton.Click += (_, _) => ToggleFavorite();
         headerButtons.Children.Add(_modeButton);
+        headerButtons.Children.Add(_favoriteButton);
+        headerButtons.Children.Add(_onlineButton);
         headerButtons.Children.Add(_downloadButton);
+        UpdateFavoriteButton();
 
         Grid.SetColumn(back, 0);
         Grid.SetColumn(titleStack, 1);
@@ -422,6 +429,74 @@ public sealed class PreviewPage : Page
         finally
         {
             _downloadButton.IsEnabled = true;
+        }
+    }
+
+    private void UpdateFavoriteButton()
+    {
+        var saved = !string.IsNullOrWhiteSpace(_album.Aid)
+            && FavoritesStore.Contains(_album.Aid);
+        _favoriteButton.Content = saved ? "已收藏" : "收藏";
+        _favoriteButton.IsEnabled = !string.IsNullOrWhiteSpace(_album.Aid);
+    }
+
+    private void ToggleFavorite()
+    {
+        if (string.IsNullOrWhiteSpace(_album.Aid))
+        {
+            return;
+        }
+        if (FavoritesStore.Contains(_album.Aid))
+        {
+            FavoritesStore.Remove(_album.Aid);
+            Ui.ShowInfo(
+                _info,
+                "已从收藏夹移除。",
+                InfoBarSeverity.Informational
+            );
+        }
+        else
+        {
+            FavoritesStore.AddOrUpdate(FavoritesStore.FromAlbum(_album));
+            Ui.ShowInfo(
+                _info,
+                "已加入收藏夹，可在「收藏」里在线阅读。",
+                InfoBarSeverity.Success
+            );
+        }
+        UpdateFavoriteButton();
+        if (App.MainWindow is MainWindow main)
+        {
+            main.NotifyFavoritesChanged();
+        }
+    }
+
+    private async Task OpenOnlineAsync()
+    {
+        if (App.MainWindow is not MainWindow main)
+        {
+            return;
+        }
+        _onlineButton.IsEnabled = false;
+        Ui.ShowInfo(_info, "正在获取在线页面…", InfoBarSeverity.Informational);
+        try
+        {
+            await main.OpenOnlineReaderAsync(
+                _album.Aid,
+                _album.Title,
+                string.IsNullOrWhiteSpace(_album.PageUrl)
+                    ? $"https://www.wnacg.com/photos-index-aid-{_album.Aid}.html"
+                    : _album.PageUrl,
+                0
+            );
+        }
+        catch (Exception ex)
+        {
+            Ui.ShowInfo(_info, "在线阅读失败：" + ex.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            _onlineButton.IsEnabled = true;
         }
     }
 }

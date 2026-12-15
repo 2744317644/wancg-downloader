@@ -46,7 +46,13 @@ public sealed class ReaderWindow : Window
     private static readonly Color PressedColor = Color.FromArgb(255, 44, 52, 70);
     private static readonly Color ChipColor = Color.FromArgb(255, 24, 29, 41);
 
-    private readonly LibraryItem _item;
+    private readonly LibraryItem? _item;
+    private readonly string? _onlineAid;
+    private readonly string? _onlineTitle;
+    private readonly string _onlineReferer;
+    private readonly Action<int>? _onlineProgress;
+    private readonly bool _isOnline;
+    private readonly string _formatText;
     private readonly Action _onClosed;
     private readonly List<string> _images;
     private readonly List<PageSlot> _slots = new();
@@ -89,17 +95,62 @@ public sealed class ReaderWindow : Window
     }
 
     public ReaderWindow(LibraryItem item, Action onClosed)
+        : this(item, null, null, null, 0, null, onClosed, null)
+    {
+    }
+
+    /// <summary>
+    /// Online reader: pages are remote image URLs fetched through the same
+    /// WnacgClient/DoH pipeline as downloads. Progress is reported back to the
+    /// favorites entry so online reading resumes where it stopped.
+    /// </summary>
+    public ReaderWindow(
+        string aid,
+        string title,
+        IReadOnlyList<string> pageUrls,
+        int startIndex,
+        string referer,
+        Action onClosed,
+        Action<int>? onProgress = null
+    )
+        : this(null, aid, title, pageUrls, startIndex, referer, onClosed, onProgress)
+    {
+    }
+
+    private ReaderWindow(
+        LibraryItem? item,
+        string? onlineAid,
+        string? onlineTitle,
+        IReadOnlyList<string>? onlinePages,
+        int onlineStartIndex,
+        string? onlineReferer,
+        Action onClosed,
+        Action<int>? onlineProgress
+    )
     {
         _item = item;
+        _onlineAid = onlineAid;
+        _onlineTitle = onlineTitle;
+        _isOnline = onlineAid != null;
+        _onlineReferer =
+            onlineReferer
+            ?? (onlineAid == null
+                ? ""
+                : $"https://www.wnacg.com/photos-index-aid-{onlineAid}.html");
+        _onlineProgress = onlineProgress;
+        _formatText = item?.FormatText ?? "在线浏览";
         _onClosed = onClosed;
-        _images = LibraryStore.GetLocalImages(item);
-        _startIndex = Math.Clamp(item.LastPage, 0, Math.Max(0, _images.Count - 1));
+        _images = item != null
+            ? LibraryStore.GetLocalImages(item)
+            : (onlinePages?.ToList() ?? new List<string>());
+        var initialPage = item != null ? item.LastPage : onlineStartIndex;
+        _startIndex = Math.Clamp(initialPage, 0, Math.Max(0, _images.Count - 1));
         _currentIndex = _startIndex;
         _aspects = new double[_images.Count];
         _loaded = new bool[_images.Count];
         _loading = new bool[_images.Count];
 
-        Title = item.Title;
+        Title = item?.Title ?? onlineTitle ?? "在线阅读";
         try
         {
             var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
@@ -236,7 +287,7 @@ public sealed class ReaderWindow : Window
             Spacing = 1,
             Margin = new Thickness(2, 0, 0, 0),
         };
-        _titleText.Text = _item.Title;
+        _titleText.Text = _item?.Title ?? _onlineTitle ?? "在线阅读";
         _titleText.FontSize = 14;
         _titleText.FontWeight = FontWeights.SemiBold;
         _titleText.Foreground = new SolidColorBrush(TextColor);
@@ -277,15 +328,18 @@ public sealed class ReaderWindow : Window
         _autoButton = auto;
         actions.Children.Add(auto);
 
-        var folder = MakeButton("\uE838", "打开文件夹");
-        folder.Click += (_, _) => OpenFolder();
-        actions.Children.Add(folder);
-
-        if (!string.IsNullOrWhiteSpace(_item.PdfPath))
+        if (!_isOnline)
         {
-            var pdf = MakeButton("\uE7C5", "打开 PDF");
-            pdf.Click += (_, _) => OpenFile(_item.PdfPath);
-            actions.Children.Add(pdf);
+            var folder = MakeButton("\uE838", "打开文件夹");
+            folder.Click += (_, _) => OpenFolder();
+            actions.Children.Add(folder);
+
+            if (!string.IsNullOrWhiteSpace(_item?.PdfPath))
+            {
+                var pdf = MakeButton("\uE7C5", "打开 PDF");
+                pdf.Click += (_, _) => OpenFile(_item!.PdfPath);
+                actions.Children.Add(pdf);
+            }
         }
 
         Grid.SetColumn(actions, 2);
@@ -725,7 +779,13 @@ public sealed class ReaderWindow : Window
         slot.Ring.IsActive = true;
         try
         {
-            var bytes = await File.ReadAllBytesAsync(_images[index], _lifetime.Token);
+            var bytes = _isOnline
+                ? await RemoteImageCache.GetAsync(
+                        _images[index],
+                        _onlineReferer,
+                        _lifetime.Token
+                    ) ?? throw new InvalidOperationException("图片下载失败")
+                : await File.ReadAllBytesAsync(_images[index], _lifetime.Token);
             var decodeWidth = (int)Math.Clamp(Math.Round(_pageWidth * _scale * 1.15), 480, 2000);
             var bitmap = await Ui.CreateBitmapAsync(bytes, decodeWidth);
             if (_closed || _lifetime.IsCancellationRequested)
@@ -881,12 +941,14 @@ public sealed class ReaderWindow : Window
         if (_images.Count == 0)
         {
             _pageLabel.Text = "0 / 0";
-            _metaText.Text = _item.FormatText;
+            _metaText.Text = _formatText;
             return;
         }
 
         _pageLabel.Text = $"{_currentIndex + 1} / {_images.Count}";
-        _metaText.Text = $"{_item.FormatText} · 上下滚动阅读";
+        _metaText.Text = _isOnline
+            ? $"{_formatText} · {_images.Count}P"
+            : $"{_formatText} · 上下滚动阅读";
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
@@ -985,9 +1047,17 @@ public sealed class ReaderWindow : Window
 
         try
         {
-            LibraryStore.RecordRead(_item.StateKey, _currentIndex);
-            _item.LastPage = _currentIndex;
-            _item.LastReadAt = DateTime.UtcNow;
+            if (_item != null)
+            {
+                LibraryStore.RecordRead(_item.StateKey, _currentIndex);
+                _item.LastPage = _currentIndex;
+                _item.LastReadAt = DateTime.UtcNow;
+            }
+            else if (_onlineAid != null)
+            {
+                _onlineProgress?.Invoke(_currentIndex);
+                FavoritesStore.RecordRead(_onlineAid, _currentIndex);
+            }
         }
         catch (Exception ex)
         {
@@ -1074,7 +1144,7 @@ public sealed class ReaderWindow : Window
     {
         try
         {
-            if (Directory.Exists(_item.FolderPath))
+            if (_item != null && Directory.Exists(_item.FolderPath))
             {
                 Process.Start(
                     new ProcessStartInfo
