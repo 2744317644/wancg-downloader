@@ -29,6 +29,12 @@ public sealed class ReaderWindow : Window
     private const double BottomPadding = 26;
     private const double PageGap = 8;
     private const double PlaceholderRatio = 1.42;
+    private const double AutoSpeedMin = 0.3;
+    private const double AutoSpeedMax = 4.0;
+    private const double AutoSpeedStep = 0.1;
+    private const double AutoBaseDipsPerSecond = 60;
+    private const VirtualKey OemPlusKey = (VirtualKey)187;
+    private const VirtualKey OemMinusKey = (VirtualKey)189;
 
     private static readonly Color BgColor = Color.FromArgb(255, 8, 10, 15);
     private static readonly Color BarColor = Color.FromArgb(255, 14, 17, 24);
@@ -54,6 +60,7 @@ public sealed class ReaderWindow : Window
     private readonly TextBlock _metaText = new();
     private readonly TextBlock _pageLabel = new();
     private readonly DispatcherQueueTimer _saveTimer;
+    private readonly DispatcherQueueTimer _autoTimer;
 
     private int _currentIndex;
     private readonly int _startIndex;
@@ -64,6 +71,13 @@ public sealed class ReaderWindow : Window
     private double _scale = 1;
     private IntPtr _hwnd;
     private readonly CancellationTokenSource _lifetime = new();
+    private Button? _autoButton;
+    private Border? _autoPanel;
+    private Slider? _autoSlider;
+    private TextBlock? _autoSpeedLabel;
+    private bool _autoScrolling;
+    private double _autoSpeed = 1.0;
+    private long _autoLastTick;
 
     private sealed class PageSlot
     {
@@ -153,6 +167,9 @@ public sealed class ReaderWindow : Window
         Grid.SetRow(_scroll, 1);
         root.Children.Add(titleBar);
         root.Children.Add(_scroll);
+        _autoPanel = BuildAutoPanel();
+        Grid.SetRow(_autoPanel, 1);
+        root.Children.Add(_autoPanel);
         Content = root;
 
         BuildPages();
@@ -177,6 +194,11 @@ public sealed class ReaderWindow : Window
         _saveTimer.Interval = TimeSpan.FromMilliseconds(450);
         _saveTimer.IsRepeating = false;
         _saveTimer.Tick += (_, _) => SaveProgress();
+
+        _autoTimer = DispatcherQueue.CreateTimer();
+        _autoTimer.Interval = TimeSpan.FromMilliseconds(16);
+        _autoTimer.IsRepeating = true;
+        _autoTimer.Tick += OnAutoTick;
 
         Closed += (_, _) => OnClosedInternal();
         root.Loaded += async (_, _) =>
@@ -249,6 +271,12 @@ public sealed class ReaderWindow : Window
         _pageLabel.Foreground = new SolidColorBrush(TextColor);
         actions.Children.Add(pageChip);
 
+        var auto = MakeButton("\uE768", "自动下滑 (A)");
+        auto.Click += (_, _) => SetAutoScroll(!_autoScrolling);
+        AutomationProperties.SetAutomationId(auto, "AutoScrollButton");
+        _autoButton = auto;
+        actions.Children.Add(auto);
+
         var folder = MakeButton("\uE838", "打开文件夹");
         folder.Click += (_, _) => OpenFolder();
         actions.Children.Add(folder);
@@ -264,6 +292,233 @@ public sealed class ReaderWindow : Window
         bar.Children.Add(actions);
         titleBarElement = bar;
         return bar;
+    }
+
+    private Border BuildAutoPanel()
+    {
+        var speedLabel = new TextBlock
+        {
+            Text = "1.0×",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(TextColor),
+            Width = 38,
+            TextAlignment = TextAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _autoSpeedLabel = speedLabel;
+
+        var slider = new Slider
+        {
+            Minimum = AutoSpeedMin,
+            Maximum = AutoSpeedMax,
+            StepFrequency = AutoSpeedStep,
+            Value = _autoSpeed,
+            Width = 112,
+            MinWidth = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsThumbToolTipEnabled = true,
+        };
+        AutomationProperties.SetName(slider, "自动下滑速度");
+        AutomationProperties.SetAutomationId(slider, "AutoScrollSpeed");
+        slider.ValueChanged += (_, e) =>
+        {
+            _autoSpeed = Math.Clamp(e.NewValue, AutoSpeedMin, AutoSpeedMax);
+            UpdateAutoSpeedLabel();
+        };
+        _autoSlider = slider;
+
+        var minus = MakeSpeedButton("\uE738", "减速 (-)", "AutoScrollSlower");
+        minus.Click += (_, _) => ChangeAutoSpeed(-AutoSpeedStep);
+        var plus = MakeSpeedButton("\uE710", "加速 (+)", "AutoScrollFaster");
+        plus.Click += (_, _) => ChangeAutoSpeed(AutoSpeedStep);
+
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        row.Children.Add(
+            new TextBlock
+            {
+                Text = "自动下滑",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(MutedColor),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 2, 0),
+            }
+        );
+        row.Children.Add(minus);
+        row.Children.Add(slider);
+        row.Children.Add(plus);
+        row.Children.Add(speedLabel);
+
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(240, 20, 24, 34)),
+            BorderBrush = new SolidColorBrush(PageBorderColor),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(12, 6, 12, 6),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 24, 18),
+            Visibility = Visibility.Collapsed,
+            Child = row,
+        };
+    }
+
+    private static Button MakeSpeedButton(string glyph, string tooltip, string automationId)
+    {
+        var button = new Button
+        {
+            Content = new FontIcon
+            {
+                Glyph = glyph,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(TextColor),
+            },
+            Width = 26,
+            Height = 26,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(13),
+            Background = new SolidColorBrush(ChipColor),
+            BorderBrush = new SolidColorBrush(PageBorderColor),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(TextColor),
+            IsTabStop = false,
+        };
+        ToolTipService.SetToolTip(button, tooltip);
+        AutomationProperties.SetName(button, tooltip);
+        AutomationProperties.SetAutomationId(button, automationId);
+        button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(HoverColor);
+        button.Resources["ButtonForegroundPointerOver"] = new SolidColorBrush(TextColor);
+        button.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(PageBorderColor);
+        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(PressedColor);
+        return button;
+    }
+
+    private void SetAutoScroll(bool on)
+    {
+        if (_closed)
+        {
+            on = false;
+        }
+
+        if (_autoScrolling == on)
+        {
+            return;
+        }
+
+        _autoScrolling = on;
+        UpdateAutoButton();
+        if (_autoPanel != null)
+        {
+            _autoPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (on)
+        {
+            _autoLastTick = Stopwatch.GetTimestamp();
+            _autoTimer.Start();
+        }
+        else
+        {
+            _autoTimer.Stop();
+        }
+    }
+
+    private void UpdateAutoButton()
+    {
+        if (_autoButton == null)
+        {
+            return;
+        }
+
+        var tip = _autoScrolling ? "暂停自动下滑 (A)" : "自动下滑 (A)";
+        ToolTipService.SetToolTip(_autoButton, tip);
+        AutomationProperties.SetName(_autoButton, tip);
+        if (_autoButton.Content is FontIcon icon)
+        {
+            icon.Glyph = _autoScrolling ? "\uE769" : "\uE768";
+            icon.Foreground = new SolidColorBrush(
+                _autoScrolling ? Colors.White : TextColor
+            );
+        }
+
+        _autoButton.Background = new SolidColorBrush(
+            _autoScrolling ? Color.FromArgb(255, 79, 107, 237) : ChipColor
+        );
+        _autoButton.BorderBrush = new SolidColorBrush(
+            _autoScrolling ? Color.FromArgb(255, 79, 107, 237) : PageBorderColor
+        );
+        _autoButton.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(
+            _autoScrolling ? Color.FromArgb(255, 68, 96, 224) : HoverColor
+        );
+        _autoButton.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(
+            _autoScrolling ? Color.FromArgb(255, 58, 84, 208) : PressedColor
+        );
+    }
+
+    private void ChangeAutoSpeed(double delta)
+    {
+        var next = Math.Clamp(
+            Math.Round((_autoSpeed + delta) / AutoSpeedStep) * AutoSpeedStep,
+            AutoSpeedMin,
+            AutoSpeedMax
+        );
+        _autoSpeed = next;
+        if (_autoSlider != null && Math.Abs(_autoSlider.Value - next) > 0.001)
+        {
+            _autoSlider.Value = next;
+        }
+        UpdateAutoSpeedLabel();
+    }
+
+    private void UpdateAutoSpeedLabel()
+    {
+        if (_autoSpeedLabel != null)
+        {
+            _autoSpeedLabel.Text = $"{_autoSpeed:0.0}×";
+        }
+    }
+
+    private void OnAutoTick(object? sender, object e)
+    {
+        if (_closed || !_autoScrolling)
+        {
+            _autoTimer.Stop();
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = (now - _autoLastTick) / (double)Stopwatch.Frequency;
+        _autoLastTick = now;
+        if (elapsed <= 0)
+        {
+            return;
+        }
+
+        // Avoid a large jump after the UI thread was busy for a moment.
+        elapsed = Math.Min(elapsed, 0.12);
+        var max = _scroll.ScrollableHeight;
+        var current = _scroll.VerticalOffset;
+        if (max <= 0 || current >= max - 0.5)
+        {
+            SetAutoScroll(false);
+            return;
+        }
+
+        var next = current + AutoBaseDipsPerSecond * _autoSpeed * elapsed;
+        if (next >= max)
+        {
+            _scroll.ChangeView(null, max, null, true);
+            SetAutoScroll(false);
+            return;
+        }
+
+        _scroll.ChangeView(null, next, null, true);
     }
 
     private static Button MakeButton(string glyph, string tooltip)
@@ -669,6 +924,20 @@ public sealed class ReaderWindow : Window
                 _scroll.ChangeView(null, _scroll.ScrollableHeight, null, true);
                 e.Handled = true;
                 break;
+            case VirtualKey.A:
+                SetAutoScroll(!_autoScrolling);
+                e.Handled = true;
+                break;
+            case VirtualKey.Add:
+            case OemPlusKey:
+                ChangeAutoSpeed(AutoSpeedStep);
+                e.Handled = true;
+                break;
+            case VirtualKey.Subtract:
+            case OemMinusKey:
+                ChangeAutoSpeed(-AutoSpeedStep);
+                e.Handled = true;
+                break;
             case VirtualKey.Left:
                 ScrollToPage(_currentIndex - 1);
                 e.Handled = true;
@@ -733,6 +1002,8 @@ public sealed class ReaderWindow : Window
             return;
         }
 
+        _autoTimer?.Stop();
+        _autoScrolling = false;
         _saveTimer?.Stop();
         _lifetime.Cancel();
         SaveProgress();
