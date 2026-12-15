@@ -427,8 +427,15 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             }
 
             var items = await LibraryStore.ScanAsync(settings);
+            var previous = _all.ToDictionary(x => x.StateKey, StringComparer.OrdinalIgnoreCase);
+            var readingChanged = items.Any(x =>
+                !previous.TryGetValue(x.StateKey, out var old)
+                || old.LastPage != x.LastPage
+                || old.LastReadAt != x.LastReadAt
+            );
             var changed =
                 items.Count != _all.Count
+                || readingChanged
                 || !items
                     .Select(x => x.StateKey)
                     .SequenceEqual(_all.Select(x => x.StateKey), StringComparer.OrdinalIgnoreCase);

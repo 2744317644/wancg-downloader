@@ -14,8 +14,9 @@ internal static class WindowSizing
     private const int WmWindowPosChanging = 0x0046;
     private const uint SwpNoSize = 0x0001;
     private const uint SubclassId = 1;
-    private const int MinWidthDips = 1100;
-    private const int MinHeightDips = 700;
+    private const int DefaultMinWidthDips = 1100;
+    private const int DefaultMinHeightDips = 700;
+    private static readonly Dictionary<IntPtr, (int Width, int Height)> MinSizes = new();
 
     private delegate IntPtr SubclassProc(
         IntPtr hWnd,
@@ -76,20 +77,26 @@ internal static class WindowSizing
 
     private static SubclassProc? _proc;
 
-    public static void Apply(IntPtr hwnd)
+    public static void Apply(IntPtr hwnd, int minWidthDips = DefaultMinWidthDips, int minHeightDips = DefaultMinHeightDips)
     {
         if (hwnd == IntPtr.Zero)
         {
             return;
         }
 
+        MinSizes[hwnd] = (minWidthDips, minHeightDips);
         _proc = WndProc;
         SetWindowSubclass(hwnd, _proc, (UIntPtr)SubclassId, UIntPtr.Zero);
     }
 
-    private static int MinWidth(IntPtr hwnd) => ScaleForDpi(hwnd, MinWidthDips);
+    private static (int Width, int Height) DipsFor(IntPtr hwnd) =>
+        MinSizes.TryGetValue(hwnd, out var dips)
+            ? dips
+            : (DefaultMinWidthDips, DefaultMinHeightDips);
 
-    private static int MinHeight(IntPtr hwnd) => ScaleForDpi(hwnd, MinHeightDips);
+    private static int MinWidth(IntPtr hwnd) => ScaleForDpi(hwnd, DipsFor(hwnd).Width);
+
+    private static int MinHeight(IntPtr hwnd) => ScaleForDpi(hwnd, DipsFor(hwnd).Height);
 
     public static int MinWidthPixels(IntPtr hwnd) => MinWidth(hwnd);
 

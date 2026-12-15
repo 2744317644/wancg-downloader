@@ -19,6 +19,7 @@ public sealed class MainWindow : Window
     private readonly List<RailEntry> _rail = new();
     private readonly Dictionary<string, Page> _pages = new();
     private FrameworkElement? _transientPage;
+    private ReaderWindow? _readerWindow;
 
     private LibraryPage? _libraryPage;
     private DownloadsPage? _downloadsPage;
@@ -132,6 +133,7 @@ public sealed class MainWindow : Window
         };
 
         NavigateTo("library");
+        Closed += (_, _) => _readerWindow?.Close();
     }
 
     private Page? CurrentPage => _pageHost.Children.FirstOrDefault() as Page;
@@ -536,10 +538,25 @@ public sealed class MainWindow : Window
 
     public void OpenReader(LibraryItem item)
     {
-        _returnTag = _currentTag;
-        _topBar.Visibility = Visibility.Collapsed;
-        var reader = new ReaderPage(item, () => NavigateTo(_returnTag ?? "library"));
-        ShowTransientPage(reader);
+        try
+        {
+            // The reader lives in its own portrait window; keep a single one.
+            _readerWindow?.Close();
+            var reader = new ReaderWindow(
+                item,
+                () =>
+                {
+                    _readerWindow = null;
+                    RefreshLibrary();
+                }
+            );
+            _readerWindow = reader;
+            reader.Activate();
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.Exception("open-reader", ex);
+        }
     }
 
     private static void ResetScroll(DependencyObject root)
