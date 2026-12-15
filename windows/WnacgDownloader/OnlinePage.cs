@@ -22,6 +22,11 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
         Orientation = Orientation.Horizontal,
         Spacing = 8,
     };
+    private readonly StackPanel _filterChips = new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 8,
+    };
     private readonly ProgressRing _ring = new()
     {
         IsActive = false,
@@ -32,6 +37,7 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
     };
     private readonly TextBlock _state = Ui.Secondary("", 12);
     private readonly List<HomeSection> _sections = new();
+    private readonly List<HomeAlbum> _rawCards = new();
 
     private string _query = "";
     private string? _feedUrl;
@@ -55,6 +61,18 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         host.Children.Add(Ui.PageHeader("在线作品"));
+        BuildFilterChips();
+        host.Children.Add(
+            new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                HorizontalScrollMode = ScrollMode.Enabled,
+                VerticalScrollMode = ScrollMode.Disabled,
+                Content = _filterChips,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            }
+        );
         var chipScroll = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -76,6 +94,15 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Background = Ui.PageBackground,
             Content = page,
+        };
+
+        AppServices.Instance.SettingsChanged += (_, _) =>
+        {
+            BuildFilterChips();
+            if (_sections.Count > 0 || _rawCards.Count > 0)
+            {
+                RenderCurrent();
+            }
         };
 
         Loaded += (_, _) =>
@@ -170,32 +197,8 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
                 return;
             }
 
-            BuildChips();
-            _content.Children.Clear();
-            foreach (var section in sections)
-            {
-                var block = new StackPanel { Spacing = 12 };
-                var more = section.MoreUrl != null
-                    ? Ui.SecondaryButton("更多")
-                    : null;
-                if (more != null && section.MoreUrl != null)
-                {
-                    var url = section.MoreUrl;
-                    more.Click += (_, _) => _ = LoadFeedAsync(url, section.Title, true);
-                }
-
-                block.Children.Add(
-                    Ui.SectionHeader(
-                        section.Title,
-                        $"{Math.Min(5, section.Albums.Count)} 部作品",
-                        more
-                    )
-                );
-                block.Children.Add(BuildCards(section.Albums.Take(5).ToList(), generation));
-                _content.Children.Add(block);
-            }
-
-            HideState();
+            _rawCards.Clear();
+            RenderHome();
         }
         catch (OperationCanceledException)
         {
@@ -231,21 +234,12 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
             }
 
             var cards = HomeParser.ParseCards(html);
+            _rawCards.Clear();
+            _rawCards.AddRange(cards);
             _feedUrl = url;
             _feedTitle = title;
             _nextUrl = HomeParser.NextPageUrl(html, url);
-            _content.Children.Clear();
-            BuildChips();
-            _content.Children.Add(BuildFeedHeader(title, null));
-            if (cards.Count == 0)
-            {
-                ShowState("这个分类下没有解析到作品。");
-                return;
-            }
-
-            _content.Children.Add(BuildCards(cards, generation));
-            _content.Children.Add(BuildFeedFooter(generation));
-            HideState();
+            RenderFeed();
         }
         catch (OperationCanceledException)
         {
@@ -282,21 +276,12 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
             }
 
             var cards = HomeParser.ParseCards(html);
+            _rawCards.Clear();
+            _rawCards.AddRange(cards);
             _feedUrl = url;
             _feedTitle = $"搜索：{query}";
             _nextUrl = HomeParser.NextPageUrl(html, url);
-            _content.Children.Clear();
-            BuildChips();
-            _content.Children.Add(BuildFeedHeader(_feedTitle, query));
-            if (cards.Count == 0)
-            {
-                ShowState($"没有找到与「{query}」相关的作品。");
-                return;
-            }
-
-            _content.Children.Add(BuildCards(cards, generation));
-            _content.Children.Add(BuildFeedFooter(generation));
-            HideState();
+            RenderFeed();
         }
         catch (OperationCanceledException)
         {
@@ -339,13 +324,20 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
             }
 
             var cards = HomeParser.ParseCards(html);
+            _rawCards.AddRange(cards);
             _nextUrl = HomeParser.NextPageUrl(html, url);
-            var footerIndex = _content.Children.Count - 1;
-            _content.Children.Insert(
-                Math.Max(0, _content.Children.Count - 1),
-                BuildCards(cards, generation)
-            );
-            _content.Children.RemoveAt(footerIndex + 1);
+            var visible = cards
+                .Where(a => ContentFilter.IsVisible(a, AppServices.Instance.Settings))
+                .ToList();
+            // The last child is always the previous "load more" footer.
+            if (_content.Children.Count > 0)
+            {
+                _content.Children.RemoveAt(_content.Children.Count - 1);
+            }
+            if (visible.Count > 0)
+            {
+                _content.Children.Add(BuildCards(visible, generation));
+            }
             _content.Children.Add(BuildFeedFooter(generation));
             HideState();
         }
@@ -418,6 +410,185 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
         _state.Visibility = Visibility.Collapsed;
         _ring.IsActive = false;
         _ring.Visibility = Visibility.Collapsed;
+    }
+
+    private void RenderCurrent()
+    {
+        if (_query.Length > 0 || _feedUrl != null)
+        {
+            RenderFeed();
+        }
+        else if (_sections.Count > 0)
+        {
+            RenderHome();
+        }
+    }
+
+    private void RenderHome()
+    {
+        _content.Children.Clear();
+        BuildChips();
+        var settings = AppServices.Instance.Settings;
+        var any = false;
+        foreach (var section in _sections)
+        {
+            var visible = section.Albums
+                .Where(a => ContentFilter.IsVisible(a, settings))
+                .ToList();
+            if (visible.Count == 0)
+            {
+                continue;
+            }
+
+            any = true;
+            var block = new StackPanel { Spacing = 12 };
+            var more = section.MoreUrl != null ? Ui.SecondaryButton("更多") : null;
+            if (more != null && section.MoreUrl != null)
+            {
+                var url = section.MoreUrl;
+                more.Click += (_, _) => _ = LoadFeedAsync(url, section.Title, true);
+            }
+
+            block.Children.Add(
+                Ui.SectionHeader(
+                    section.Title,
+                    $"{Math.Min(5, visible.Count)} 部作品",
+                    more
+                )
+            );
+            block.Children.Add(BuildCards(visible.Take(5).ToList(), _generation));
+            _content.Children.Add(block);
+        }
+
+        if (!any)
+        {
+            ShowState("当前筛选没有符合的作品。可以在设置中调整语言筛选、AI 屏蔽或标签屏蔽。");
+        }
+        else
+        {
+            HideState();
+        }
+    }
+
+    private void RenderFeed()
+    {
+        _content.Children.Clear();
+        BuildChips();
+        _content.Children.Add(
+            BuildFeedHeader(_feedTitle ?? "在线作品", _query.Length > 0 ? _query : null)
+        );
+        var visible = _rawCards
+            .Where(a => ContentFilter.IsVisible(a, AppServices.Instance.Settings))
+            .ToList();
+        if (visible.Count == 0)
+        {
+            HideState();
+            _content.Children.Add(
+                new Border
+                {
+                    Padding = new Thickness(20, 28, 20, 28),
+                    CornerRadius = new CornerRadius(14),
+                    Background = Ui.CardBackground,
+                    BorderBrush = Ui.CardBorderBrush,
+                    BorderThickness = new Thickness(1),
+                    Child = new TextBlock
+                    {
+                        Text = _rawCards.Count == 0
+                            ? (_query.Length > 0
+                                ? $"没有找到与「{_query}」相关的作品。"
+                                : "这个分类下没有解析到作品。")
+                            : "当前筛选没有符合的作品。可以在设置中调整语言筛选、AI 屏蔽或标签屏蔽。",
+                        FontSize = 13,
+                        Foreground = Ui.TextSecondaryBrush,
+                        TextWrapping = TextWrapping.Wrap,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                }
+            );
+            return;
+        }
+
+        _content.Children.Add(BuildCards(visible, _generation));
+        _content.Children.Add(BuildFeedFooter(_generation));
+        HideState();
+    }
+
+    private void BuildFilterChips()
+    {
+        _filterChips.Children.Clear();
+        var settings = AppServices.Instance.Settings;
+        var language = string.IsNullOrWhiteSpace(settings.LanguageFilter)
+            ? ContentFilter.All
+            : settings.LanguageFilter;
+        _filterChips.Children.Add(Ui.Secondary("语言", 12));
+        _filterChips.Children.Add(
+            FilterChip("全部", language == ContentFilter.All, () => SetLanguage(ContentFilter.All))
+        );
+        _filterChips.Children.Add(
+            FilterChip(
+                "翻译",
+                language == ContentFilter.Translated,
+                () => SetLanguage(ContentFilter.Translated)
+            )
+        );
+        _filterChips.Children.Add(
+            FilterChip(
+                "日语",
+                language == ContentFilter.Japanese,
+                () => SetLanguage(ContentFilter.Japanese)
+            )
+        );
+        _filterChips.Children.Add(
+            FilterChip(
+                "屏蔽 AI",
+                settings.HideAI,
+                () =>
+                {
+                    settings.HideAI = !settings.HideAI;
+                    SaveFilters();
+                }
+            )
+        );
+        if (settings.BlockedTags.Count > 0)
+        {
+            _filterChips.Children.Add(
+                Ui.Secondary($"已屏蔽 {settings.BlockedTags.Count} 个标签", 11)
+            );
+        }
+    }
+
+    private static Button FilterChip(string text, bool selected, Action onClick)
+    {
+        var button = new Button
+        {
+            Content = text,
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(14, 6, 14, 7),
+            Background = selected ? Ui.AccentSoftBrush : Ui.CardBackground,
+            BorderBrush = Ui.CardBorderBrush,
+            BorderThickness = new Thickness(1),
+            FontSize = 12,
+        };
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    private void SetLanguage(string language)
+    {
+        var settings = AppServices.Instance.Settings;
+        if (settings.LanguageFilter == language)
+        {
+            return;
+        }
+        settings.LanguageFilter = language;
+        SaveFilters();
+    }
+
+    private void SaveFilters()
+    {
+        SettingsStore.Save(AppServices.Instance.Settings);
+        BuildFilterChips();
+        RenderCurrent();
     }
 
     private void BuildChips()
@@ -612,19 +783,9 @@ public sealed class OnlinePage : Page, ISearchablePage, IRefreshablePage
         AutomationProperties.SetName(button, album.Title);
         button.Click += (_, _) =>
         {
-            var preview = new AlbumPreview
-            {
-                Aid = album.Aid,
-                Title = album.Title,
-                CoverUrl = album.CoverUrl,
-                Pages = album.Pages,
-                PageUrl = album.PageUrl,
-                Category = "",
-                Uploaded = album.Date,
-            };
             if (App.MainWindow is MainWindow main)
             {
-                main.ShowPreview(preview);
+                main.ShowOnlineDetail(album);
             }
         };
 

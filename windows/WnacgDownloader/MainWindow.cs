@@ -550,6 +550,28 @@ public sealed class MainWindow : Window
         ShowTransientPage(reader);
     }
 
+    public void ShowOnlineDetail(HomeAlbum album)
+    {
+        _returnTag = _currentTag;
+        _topBar.Visibility = Visibility.Collapsed;
+        var detail = new OnlineDetailPage(
+            album,
+            () => NavigateTo(_returnTag ?? "online"),
+            tag =>
+            {
+                _searchBox.Text = tag;
+                NavigateTo("online");
+            }
+        );
+        ShowTransientPage(detail);
+    }
+
+    public void ShowOnlineSearch(string query)
+    {
+        _searchBox.Text = query;
+        NavigateTo("online");
+    }
+
     public void OpenReader(LibraryItem item)
     {
         try

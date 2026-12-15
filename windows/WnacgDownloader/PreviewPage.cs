@@ -26,7 +26,6 @@ public sealed class PreviewPage : Page
     private readonly Button _downloadButton = Ui.AccentButton("下载到本地");
     private readonly Button _onlineButton = Ui.SecondaryButton("在线阅读");
     private readonly Button _favoriteButton = Ui.SecondaryButton("收藏");
-    private readonly Button _modeButton = new() { Content = "单页模式" };
     private readonly Grid _imagesGrid = new() { ColumnSpacing = 4 };
     private readonly Image _leftImage = new()
     {
@@ -48,7 +47,7 @@ public sealed class PreviewPage : Page
     private List<int> _cacheOrder = new();
     private const int MaxCachedPages = 10;
     private int _index;
-    private bool _doublePage = true;
+    private bool _doublePage = false;
     private bool _loading;
     private CancellationTokenSource? _loadCts;
 
@@ -79,11 +78,9 @@ public sealed class PreviewPage : Page
             Spacing = 8,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _modeButton.Click += (_, _) => ToggleMode();
         _downloadButton.Click += async (_, _) => await DownloadAsync();
         _onlineButton.Click += async (_, _) => await OpenOnlineAsync();
         _favoriteButton.Click += (_, _) => ToggleFavorite();
-        headerButtons.Children.Add(_modeButton);
         headerButtons.Children.Add(_favoriteButton);
         headerButtons.Children.Add(_onlineButton);
         headerButtons.Children.Add(_downloadButton);
@@ -229,14 +226,6 @@ public sealed class PreviewPage : Page
             _status.Text = "预览加载失败";
             Ui.ShowInfo(_info, ex.Message, InfoBarSeverity.Error);
         }
-    }
-
-    private void ToggleMode()
-    {
-        _doublePage = !_doublePage;
-        _modeButton.Content = _doublePage ? "单页模式" : "双页模式";
-        _index = _doublePage ? _index - (_index % 2) : _index;
-        _ = ShowCurrentAsync();
     }
 
     private void Navigate(int direction)

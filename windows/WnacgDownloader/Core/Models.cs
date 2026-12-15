@@ -33,9 +33,18 @@ public sealed class AppSettings
 
     public bool CreatePdf { get; set; } = true;
 
-    /// <summary>Last used view mode for the library work list.</summary>
-    public bool LibraryGridView { get; set; }
-}
+      /// <summary>Last used view mode for the library work list.</summary>
+      public bool LibraryGridView { get; set; }
+
+      /// <summary>Online language filter: all / translated / japanese.</summary>
+      public string LanguageFilter { get; set; } = "all";
+
+      /// <summary>Hide AI-generated works in online lists.</summary>
+      public bool HideAI { get; set; }
+
+      /// <summary>Tags/keywords hidden from online lists and search results.</summary>
+      public List<string> BlockedTags { get; set; } = new();
+  }
 
 public sealed class AlbumPreview
 {

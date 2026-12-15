@@ -97,6 +97,13 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
     public LibraryPage()
     {
         _gridView = AppServices.Instance.Settings.LibraryGridView;
+        AppServices.Instance.SettingsChanged += (_, _) =>
+        {
+            if (_all.Count > 0)
+            {
+                ApplyFilters();
+            }
+        };
         var page = new Grid
         {
             RowSpacing = 22,
@@ -497,6 +504,8 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
     private void ApplyFilters()
     {
         IEnumerable<LibraryItem> query = _all;
+        var settings = AppServices.Instance.Settings;
+        query = query.Where(x => ContentFilter.IsVisible(x, settings));
         if (!string.IsNullOrWhiteSpace(_query))
         {
             query = query.Where(
@@ -570,7 +579,11 @@ public sealed class LibraryPage : Page, ISearchablePage, IRefreshablePage
             : (_recentHost.ActualWidth > 8 ? _recentHost.ActualWidth : 886);
         _recentItemWidth = Math.Max(100, (available - 4 * 14) / 5);
         var recent = _all
-            .Where(x => x.HasImages || x.HasPdf)
+            .Where(
+                x =>
+                    (x.HasImages || x.HasPdf)
+                    && ContentFilter.IsVisible(x, AppServices.Instance.Settings)
+            )
             .OrderByDescending(x => x.LastReadAt ?? DateTime.MinValue)
             .ThenByDescending(x => x.Modified)
             .Take(_recentColumns)

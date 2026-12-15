@@ -22,6 +22,7 @@ public static class SettingsStore
                 if (settings != null)
                 {
                     settings.DownloadDirectory = Expand(settings.DownloadDirectory);
+                    settings.BlockedTags ??= new List<string>();
                     return settings;
                 }
             }
