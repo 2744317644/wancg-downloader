@@ -1,4 +1,4 @@
-﻿name: WnacgDownloader
+name: WnacgDownloader
 options:
   bundleIdPrefix: com.wancg
   createIntermediateGroups: true
@@ -53,8 +53,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wancg.downloader
-        MARKETING_VERSION: "1.28.2"
-        CURRENT_PROJECT_VERSION: "280"
+        MARKETING_VERSION: "1.28.3"
+        CURRENT_PROJECT_VERSION: "281"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: NO

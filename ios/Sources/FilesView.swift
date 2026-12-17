@@ -5,11 +5,6 @@ extension Notification.Name {
     static let downloadsChanged = Notification.Name("wnacg.downloadsChanged")
 }
 
-private struct PDFItem: Identifiable {
-    let url: URL
-    var id: URL { url }
-}
-
 private enum LocalLibraryDateFormat {
     private static let formatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -25,7 +20,7 @@ private enum LocalLibraryDateFormat {
 
 struct FilesView: View {
     @State private var entries: [LocalManga] = []
-    @State private var preview: PDFItem?
+    @EnvironmentObject private var readerRouter: ReaderRouter
     @State private var zipSheet: LocalManga?
     @State private var pendingDelete: LocalManga?
     @State private var searchText = ""
@@ -90,9 +85,6 @@ struct FilesView: View {
                     }
                 }
             }
-            .sheet(item: $preview) { item in
-                PDFPreviewView(url: item.url)
-            }
             .sheet(item: $zipSheet) { entry in
                 LocalZipSheet(entry: entry) { deleted in
                     delete(deleted)
@@ -133,7 +125,7 @@ struct FilesView: View {
             .contextMenu {
                 if let pdf = entry.pdfURL {
                     Button {
-                        preview = PDFItem(url: pdf)
+                        readerRouter.openPDF(pdf)
                     } label: {
                         Label("打开 PDF", systemImage: "doc.richtext")
                     }
@@ -163,7 +155,7 @@ struct FilesView: View {
 
     private func open(_ entry: LocalManga) {
         if let pdf = entry.pdfURL {
-            preview = PDFItem(url: pdf)
+            readerRouter.openPDF(pdf)
         } else if entry.zipURL != nil {
             zipSheet = entry
         }
@@ -362,16 +354,16 @@ private final class PDFEditorModel: ObservableObject {
     }
 }
 
-private struct PDFPreviewView: View {
+struct PDFPreviewView: View {
     let url: URL
+    let onClose: () -> Void
     @StateObject private var model: PDFEditorModel
     @State private var isEditing = false
     @State private var selectedPages: Set<Int> = []
     @State private var showDeleteConfirmation = false
-    @Environment(\.dismiss) private var dismiss
-
-    init(url: URL) {
+    init(url: URL, onClose: @escaping () -> Void) {
         self.url = url
+        self.onClose = onClose
         _model = StateObject(wrappedValue: PDFEditorModel(url: url))
     }
 
@@ -384,7 +376,7 @@ private struct PDFPreviewView: View {
                         currentPageIndex: $model.currentPageIndex,
                         isEditing: isEditing,
                         selectedPages: $selectedPages,
-                        onSwipeExit: { dismiss() }
+                        onSwipeExit: onClose
                     )
                     .id(model.pageCount)
                     .ignoresSafeArea(edges: .bottom)
@@ -415,7 +407,7 @@ private struct PDFPreviewView: View {
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
+                    Button("关闭") { onClose() }
                 }
             }
             .alert("删除选中的页？", isPresented: $showDeleteConfirmation) {
@@ -445,6 +437,7 @@ private struct PDFPreviewView: View {
                 Text(model.errorMessage ?? "")
             }
         }
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
 
     private var editBar: some View {

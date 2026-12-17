@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @StateObject private var downloadModel = AppModel()
+    @StateObject private var readerRouter = ReaderRouter()
     @State private var selection = 0
     @AppStorage("debug.showFPS") private var showFPS = false
 
@@ -41,32 +42,57 @@ struct RootView: View {
         .environmentObject(FavoritesStore.shared)
         .environmentObject(DownloadHistory.shared)
         .environmentObject(HistoryStore.shared)
+        .environmentObject(readerRouter)
 
-        Group {
-            if #available(iOS 26.0, *) {
-                tabs.tabBarMinimizeBehavior(.never)
-            } else {
-                tabs
-            }
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: .appReturnedFromBackground
-            )
-        ) { _ in
-            if !downloadModel.hasActiveDownload {
-                // Restarting the proxy blocks on a listener semaphore; keep it
-                // off the main actor right after returning from background.
-                Task.detached(priority: .utility) {
-                    ProxySession.shared.restart()
+        ZStack {
+            Group {
+                if #available(iOS 26.0, *) {
+                    tabs.tabBarMinimizeBehavior(.never)
+                } else {
+                    tabs
                 }
             }
-        }
-        .overlay(alignment: .topTrailing) {
-            if showFPS {
-                PerformanceHUD()
-                    .padding(.top, 8)
-                    .padding(.trailing, 12)
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: .appReturnedFromBackground
+                )
+            ) { _ in
+                if !downloadModel.hasActiveDownload {
+                    // Restarting the proxy blocks on a listener semaphore; keep it
+                    // off the main actor right after returning from background.
+                    Task.detached(priority: .utility) {
+                        ProxySession.shared.restart()
+                    }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if showFPS {
+                    PerformanceHUD()
+                        .padding(.top, 8)
+                        .padding(.trailing, 12)
+                }
+            }
+
+            if let request = readerRouter.online {
+                NavigationStack {
+                    ReaderView(
+                        aid: request.aid,
+                        title: request.title,
+                        onClose: { readerRouter.closeOnline() }
+                    )
+                }
+                .background(Color.black.ignoresSafeArea())
+                .transition(.move(edge: .trailing))
+                .zIndex(10)
+            }
+
+            if let request = readerRouter.pdf {
+                PDFPreviewView(
+                    url: request.url,
+                    onClose: { readerRouter.closePDF() }
+                )
+                .transition(.move(edge: .trailing))
+                .zIndex(11)
             }
         }
     }
