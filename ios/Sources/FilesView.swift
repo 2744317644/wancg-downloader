@@ -383,7 +383,8 @@ private struct PDFPreviewView: View {
                         document: document,
                         currentPageIndex: $model.currentPageIndex,
                         isEditing: isEditing,
-                        selectedPages: $selectedPages
+                        selectedPages: $selectedPages,
+                        onSwipeExit: { dismiss() }
                     )
                     .id(model.pageCount)
                     .ignoresSafeArea(edges: .bottom)
@@ -484,6 +485,7 @@ private struct PDFKitView: UIViewRepresentable {
     @Binding var currentPageIndex: Int
     let isEditing: Bool
     @Binding var selectedPages: Set<Int>
+    let onSwipeExit: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -511,6 +513,24 @@ private struct PDFKitView: UIViewRepresentable {
         )
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
+
+        let swipeLeft = UISwipeGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleSwipeExit(_:))
+        )
+        swipeLeft.direction = .left
+        swipeLeft.cancelsTouchesInView = false
+        swipeLeft.delegate = context.coordinator
+        view.addGestureRecognizer(swipeLeft)
+
+        let edgePan = UIScreenEdgePanGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleEdgePanExit(_:))
+        )
+        edgePan.edges = .left
+        edgePan.cancelsTouchesInView = false
+        edgePan.delegate = context.coordinator
+        view.addGestureRecognizer(edgePan)
 
         showCurrentPage(in: view)
         context.coordinator.syncSelection()
@@ -540,13 +560,20 @@ private struct PDFKitView: UIViewRepresentable {
         view.go(to: page)
     }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: PDFKitView
         weak var pdfView: PDFView?
         private var annotations: [Int: PDFAnnotation] = [:]
 
         init(_ parent: PDFKitView) {
             self.parent = parent
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
         }
 
         func observe(_ view: PDFView) {
@@ -597,6 +624,18 @@ private struct PDFKitView: UIViewRepresentable {
                 addAnnotation(for: index, page: page)
             }
             parent.selectedPages = selection
+        }
+
+        @objc func handleSwipeExit(_ gesture: UISwipeGestureRecognizer) {
+            guard !parent.isEditing else { return }
+            parent.onSwipeExit()
+        }
+
+        @objc func handleEdgePanExit(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            guard !parent.isEditing else { return }
+            guard gesture.state == .ended else { return }
+            guard gesture.translation(in: pdfView).x > 70 else { return }
+            parent.onSwipeExit()
         }
 
         func syncSelection() {
