@@ -395,6 +395,8 @@ struct PDFPreviewView: View {
             }
             .navigationTitle(url.lastPathComponent)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(isEditing ? "完成编辑" : "编辑") {
