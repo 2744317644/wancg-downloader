@@ -43,7 +43,8 @@ struct AlbumDetailView: View {
     @State private var didCopyTitle = false
     @State private var downloadStartedHere = false
     @EnvironmentObject private var readerRouter: ReaderRouter
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var tagsExpanded = false
+    @State private var backdropImage: UIImage?
     @AppStorage("content.hideAI") private var hideAI = false
     @StateObject private var model: AlbumDetailModel
 
@@ -60,10 +61,14 @@ struct AlbumDetailView: View {
         model.preview?.tags ?? []
     }
 
+    private var displayedTags: [String] {
+        tagsExpanded ? tags : Array(tags.prefix(8))
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                header
+                headerWithBackdrop
                 actionButtons
                 if !tags.isEmpty { tagGrid }
                 downloadStatus
@@ -120,6 +125,9 @@ struct AlbumDetailView: View {
             await model.load()
             history.record(album: album, preview: model.preview)
         }
+        .task {
+            await loadBackdrop()
+        }
         .alert("已经下载过", isPresented: $showAlreadyDownloaded) {
             Button("取消", role: .cancel) {}
             Button("重新下载", role: .destructive) {
@@ -128,11 +136,45 @@ struct AlbumDetailView: View {
         } message: {
             Text("《\(displayTitle)》已经下载过。重新下载会覆盖同名文件。")
         }
-        // Present the reader as a full-screen cover instead of a navigation
-        // push. The push had to hide the native tab bar (`.toolbar(.hidden,
-        // for: .tabBar)`), and dismissing it animated the floating tab bar
-        // back in a beat later. With a cover the tab bar is never hidden or
-        // re-shown, so it is simply already there when the reader closes.
+    }
+
+    /// A soft cover-coloured halo behind the thumbnail. The previous version
+    /// blurred the cover across the whole header, which muddied the title and
+    /// metadata; limiting the glow to the cover area keeps the page clean.
+    private var headerWithBackdrop: some View {
+        header.background(alignment: .topLeading) {
+            if let backdropImage {
+                Image(uiImage: backdropImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 190, height: 220)
+                    .blur(radius: 36, opaque: true)
+                    .opacity(0.40)
+                    .mask(
+                        RadialGradient(
+                            colors: [.black, .black.opacity(0.6), .clear],
+                            center: .center,
+                            startRadius: 16,
+                            endRadius: 112
+                        )
+                    )
+                    .offset(x: -16, y: -14)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func loadBackdrop() async {
+        guard backdropImage == nil, let coverURL = album.coverURL else {
+            return
+        }
+        let referer = URL(string: "https://www.wnacg.com/") ?? coverURL
+        guard let image = await CoverImageStore.shared.image(
+            for: coverURL, referer: referer
+        ) else { return }
+        withAnimation(.easeIn(duration: 0.25)) {
+            backdropImage = image
+        }
     }
 
     private var header: some View {
@@ -162,6 +204,8 @@ struct AlbumDetailView: View {
                             ? "checkmark.circle.fill" : "doc.on.doc")
                             .font(.caption)
                             .foregroundStyle(didCopyTitle ? Color.mint : Color.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("复制标题")
@@ -200,6 +244,23 @@ struct AlbumDetailView: View {
         }
     }
 
+    private func sectionHeader(_ title: String) -> some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(
+                    LinearGradient(
+                        colors: [.mint, .blue],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 3, height: 14)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+        }
+    }
+
     private func infoLine(_ icon: String, _ text: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon)
@@ -226,16 +287,12 @@ struct AlbumDetailView: View {
             } label: {
                 Label("开始阅读", systemImage: "book.fill")
                     .font(.subheadline.bold())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(
+                    .background(.mint, in: RoundedRectangle(
                         cornerRadius: 13, style: .continuous
                     ))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .stroke(Color.primary.opacity(0.1), lineWidth: 1)
-                    )
             }
             .buttonStyle(.plain)
 
@@ -243,7 +300,7 @@ struct AlbumDetailView: View {
                 HStack(spacing: 8) {
                     if isActiveDownload {
                         ProgressView()
-                            .tint(.black)
+                            .tint(.primary)
                     } else {
                         Image(systemName: isQueued
                             ? "clock" : "arrow.down.circle.fill")
@@ -251,15 +308,20 @@ struct AlbumDetailView: View {
                     Text(downloadButtonTitle)
                         .font(.subheadline.bold())
                 }
-                .foregroundStyle(.black)
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(.mint, in: RoundedRectangle(
+                .background(.ultraThinMaterial, in: RoundedRectangle(
                     cornerRadius: 13, style: .continuous
                 ))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                )
             }
             .buttonStyle(.plain)
             .disabled(isActiveDownload || isQueued)
+            .opacity(isActiveDownload || isQueued ? 0.65 : 1)
 
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -276,6 +338,7 @@ struct AlbumDetailView: View {
                 )
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
+                .frame(minHeight: 44)
                 .background(
                     Color.primary.opacity(0.05),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -292,19 +355,19 @@ struct AlbumDetailView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(Color.primary.opacity(0.06), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private var tagGrid: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("标签")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            sectionHeader("标签")
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 68), spacing: 8)],
                 alignment: .leading,
                 spacing: 8
             ) {
-                ForEach(tags, id: \.self) { tag in
+                ForEach(displayedTags, id: \.self) { tag in
                     if let searchURL = HomeParser.searchURL(tag) {
                         NavigationLink {
                             CategoryView(
@@ -319,6 +382,22 @@ struct AlbumDetailView: View {
                         tagChip(tag)
                     }
                 }
+            }
+            if tags.count > 8 {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        tagsExpanded.toggle()
+                    }
+                } label: {
+                    Text(tagsExpanded
+                        ? "收起标签"
+                        : "展开全部 \(tags.count) 个标签")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.mint)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -413,8 +492,7 @@ struct AlbumDetailView: View {
             .filter { $0.aid != album.aid && (!hideAI || !$0.isAI) }
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("看过这本的人也看了")
-                    .font(.headline)
+                sectionHeader("看过这本的人也看了")
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 12) {
@@ -432,7 +510,7 @@ struct AlbumDetailView: View {
                                         .frame(width: 112, alignment: .leading)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(AlbumCardButtonStyle())
                         }
                     }
                     .padding(.vertical, 2)
@@ -459,19 +537,6 @@ struct AlbumDetailView: View {
     }
 
     private var background: some View {
-        LinearGradient(
-            colors: colorScheme == .dark
-                ? [
-                    Color(red: 0.04, green: 0.06, blue: 0.10),
-                    Color(red: 0.02, green: 0.03, blue: 0.06),
-                ]
-                : [
-                    Color(uiColor: .systemBackground),
-                    Color(uiColor: .secondarySystemBackground),
-                ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .ignoresSafeArea()
+        AppBackground()
     }
 }

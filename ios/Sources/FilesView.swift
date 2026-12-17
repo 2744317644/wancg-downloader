@@ -439,7 +439,6 @@ struct PDFPreviewView: View {
                 Text(model.errorMessage ?? "")
             }
         }
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
 
     private var editBar: some View {
