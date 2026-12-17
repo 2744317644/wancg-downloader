@@ -193,22 +193,26 @@ private struct LocalMangaCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+            Color.clear
+                .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .overlay {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
 
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .interpolation(.low)
-                        .scaledToFill()
-                } else {
-                    Image(systemName: "book.closed")
-                        .font(.title3)
-                        .foregroundStyle(Color.primary.opacity(0.18))
+                        if let image {
+                            Image(uiImage: image)
+                                .resizable()
+                                .interpolation(.low)
+                                .scaledToFill()
+                        } else {
+                            Image(systemName: "book.closed")
+                                .font(.title3)
+                                .foregroundStyle(Color.primary.opacity(0.18))
+                        }
+                    }
                 }
-            }
-            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -231,6 +235,7 @@ private struct LocalMangaCard: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: entry.id) {
             let info = await LocalLibraryCache.shared.info(for: entry)
             guard !Task.isCancelled else { return }
