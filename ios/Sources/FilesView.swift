@@ -1,4 +1,4 @@
-﻿import PDFKit
+import PDFKit
 import SwiftUI
 
 extension Notification.Name {
@@ -364,6 +364,7 @@ struct PDFPreviewView: View {
     /// Single tap on a PDF page toggles immersive full-screen chrome, matching
     /// the online reader.
     @State private var chromeHidden = false
+    @State private var scrollProgress: Double = 0
 
     init(url: URL, onClose: @escaping () -> Void) {
         self.url = url
@@ -380,6 +381,7 @@ struct PDFPreviewView: View {
                         currentPageIndex: $model.currentPageIndex,
                         isEditing: isEditing,
                         selectedPages: $selectedPages,
+                        scrollProgress: $scrollProgress,
                         onSwipeExit: onClose,
                         onToggleChrome: {
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -408,6 +410,18 @@ struct PDFPreviewView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: isEditing)
+
+            if !isEditing {
+                PDFProgressHUD(
+                    progress: scrollProgress,
+                    pageCount: model.pageCount
+                )
+                .padding(.bottom, 24)
+                .opacity(chromeHidden ? 0 : 1)
+                .allowsHitTesting(false)
+                .animation(.easeInOut(duration: 0.2), value: chromeHidden)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
 
             pdfChrome()
                 .ignoresSafeArea(edges: .top)
@@ -463,7 +477,7 @@ struct PDFPreviewView: View {
             Spacer(minLength: 0)
 
             if model.document != nil {
-                Text("\(model.currentPageIndex + 1) / \(model.pageCount)")
+                Text("\(model.pageCount)P")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white)
@@ -545,11 +559,54 @@ struct PDFPreviewView: View {
     }
 }
 
+/// Floating progress pill shown while scrolling the PDF, matching the online
+/// reader's "8% · 共 32P" HUD.
+private struct PDFProgressHUD: View {
+    let progress: Double
+    let pageCount: Int
+
+    @State private var visible = false
+    @State private var hideTask: Task<Void, Never>?
+
+    private var percent: Int {
+        Int((min(1, max(0, progress)) * 100).rounded())
+    }
+
+    var body: some View {
+        Text("\(percent)% · 共 \(pageCount)P")
+            .font(.caption.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: Capsule())
+            .opacity(visible ? 1 : 0)
+            .animation(.easeInOut(duration: 0.2), value: visible)
+            .allowsHitTesting(false)
+            .accessibilityLabel("阅读进度 \(percent)%，共 \(pageCount) 页")
+            .onChange(of: progress) { _, _ in
+                flash()
+            }
+            .onAppear { flash() }
+    }
+
+    private func flash() {
+        hideTask?.cancel()
+        visible = true
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            visible = false
+        }
+    }
+}
+
 private struct PDFKitView: UIViewRepresentable {
     let document: PDFDocument
     @Binding var currentPageIndex: Int
     let isEditing: Bool
     @Binding var selectedPages: Set<Int>
+    @Binding var scrollProgress: Double
     let onSwipeExit: () -> Void
     let onToggleChrome: () -> Void
 
@@ -572,6 +629,7 @@ private struct PDFKitView: UIViewRepresentable {
         view.document = document
         context.coordinator.observe(view)
         context.coordinator.pdfView = view
+        context.coordinator.observeScroll(in: view)
 
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
@@ -630,6 +688,9 @@ private struct PDFKitView: UIViewRepresentable {
         var parent: PDFKitView
         weak var pdfView: PDFView?
         private var annotations: [Int: PDFAnnotation] = [:]
+        private var scrollView: UIScrollView?
+        private var scrollObservations: [NSKeyValueObservation] = []
+        private var scrollRetries = 0
 
         init(_ parent: PDFKitView) {
             self.parent = parent
@@ -653,6 +714,59 @@ private struct PDFKitView: UIViewRepresentable {
 
         func stopObserving() {
             NotificationCenter.default.removeObserver(self)
+            scrollObservations.forEach { $0.invalidate() }
+            scrollObservations.removeAll()
+            scrollView = nil
+        }
+
+        /// The PDF page count stays fixed in the top pill; the moving progress
+        /// lives in the bottom HUD, so observe PDFKit's inner scroll view.
+        func observeScroll(in view: PDFView) {
+            guard scrollView == nil, !parent.isEditing else { return }
+            guard let scroll = Self.findScrollView(in: view) else {
+                guard scrollRetries < 8 else { return }
+                scrollRetries += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak view] in
+                    guard let self, let view else { return }
+                    self.observeScroll(in: view)
+                }
+                return
+            }
+            scrollView = scroll
+            scrollObservations = [
+                scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                    self?.updateProgress()
+                },
+                scroll.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+                    self?.updateProgress()
+                }
+            ]
+            updateProgress()
+        }
+
+        private static func findScrollView(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView { return scroll }
+            for sub in view.subviews {
+                if let found = findScrollView(in: sub) { return found }
+            }
+            return nil
+        }
+
+        private func updateProgress() {
+            guard let scroll = scrollView else { return }
+            let top = scroll.adjustedContentInset.top
+            let bottom = scroll.adjustedContentInset.bottom
+            let scrollable = scroll.contentSize.height + top + bottom - scroll.bounds.height
+            let value: Double
+            if scrollable > 1 {
+                value = min(1, max(0, Double((scroll.contentOffset.y + top) / scrollable)))
+            } else {
+                value = 0
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.parent.scrollProgress != value else { return }
+                self.parent.scrollProgress = value
+            }
         }
 
         @objc private func pageChanged(_ notification: Notification) {
