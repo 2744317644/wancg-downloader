@@ -25,7 +25,7 @@ struct RootView: View {
                 .tag(2)
 
             FilesView()
-                .tabItem { Label("文件", systemImage: "folder.fill") }
+                .tabItem { Label("漫画库", systemImage: "books.vertical.fill") }
                 .tag(3)
 
             SettingsView()

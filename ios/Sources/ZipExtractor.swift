@@ -11,6 +11,49 @@ enum ZipExtractor {
         _ = try Archive(url: zipURL, accessMode: .read)
     }
 
+    /// 漫画库封面/页数用：只读取条目，不落盘。
+    static func imageCount(in zipURL: URL) -> Int? {
+        let archive: Archive
+        do {
+            archive = try Archive(url: zipURL, accessMode: .read)
+        } catch {
+            return nil
+        }
+        return imageEntries(in: archive).count
+    }
+
+    static func firstImageData(from zipURL: URL) -> Data? {
+        let archive: Archive
+        do {
+            archive = try Archive(url: zipURL, accessMode: .read)
+        } catch {
+            return nil
+        }
+        guard let entry = imageEntries(in: archive).first else {
+            return nil
+        }
+        var data = Data()
+        do {
+            _ = try archive.extract(entry, consumer: { data.append($0) })
+            return data
+        } catch {
+            return nil
+        }
+    }
+
+    private static func imageEntries(in archive: Archive) -> [Entry] {
+        var entries: [Entry] = []
+        for entry in archive {
+            guard entry.type == .file else { continue }
+            let path = entry.path.replacingOccurrences(of: "\\", with: "/")
+            if path.contains("__MACOSX") || path.hasPrefix(".") { continue }
+            let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+            guard imageExtensions.contains(ext) else { continue }
+            entries.append(entry)
+        }
+        return entries.sorted { naturalLess($0.path, $1.path) }
+    }
+
     static func extractImages(from zipURL: URL) throws -> [URL] {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory

@@ -5,91 +5,83 @@ extension Notification.Name {
     static let downloadsChanged = Notification.Name("wnacg.downloadsChanged")
 }
 
-private struct DownloadedFile: Identifiable {
-    let url: URL
-    /// File-system metadata is read once in `init`; previously `date`/`size`
-    /// hit the disk on every access, including inside the sort comparator.
-    let size: Int64
-    let date: Date
-
-    init(url: URL) {
-        self.url = url
-        let attributes = try? FileManager.default.attributesOfItem(
-            atPath: url.path
-        )
-        size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-        date = (attributes?[.modificationDate] as? Date) ?? .distantPast
-    }
-
-    var id: URL { url }
-    var name: String { url.lastPathComponent }
-    var isPDF: Bool { url.pathExtension.lowercased() == "pdf" }
-}
-
 private struct PDFItem: Identifiable {
     let url: URL
     var id: URL { url }
 }
 
-struct FilesView: View {
-    @State private var files: [DownloadedFile] = []
-    @State private var preview: PDFItem?
-    @State private var searchText = ""
-    @AppStorage("files.hideZIP") private var hideZIP = false
+private enum LocalLibraryDateFormat {
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
-    private var visibleFiles: [DownloadedFile] {
+    static func string(from date: Date) -> String {
+        formatter.string(from: date)
+    }
+}
+
+struct FilesView: View {
+    @State private var entries: [LocalManga] = []
+    @State private var preview: PDFItem?
+    @State private var zipSheet: LocalManga?
+    @State private var pendingDelete: LocalManga?
+    @State private var searchText = ""
+
+    private let columns = Array(
+        repeating: GridItem(.flexible(), spacing: 10),
+        count: 3
+    )
+
+    private var visibleEntries: [LocalManga] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return files.filter { file in
-            guard !(hideZIP && !file.isPDF) else { return false }
-            guard !query.isEmpty else { return true }
-            return file.name.localizedCaseInsensitiveContains(query)
+        guard !query.isEmpty else { return entries }
+        return entries.filter {
+            $0.title.localizedCaseInsensitiveContains(query)
         }
     }
 
     var body: some View {
         NavigationStack {
             Group {
-                if files.isEmpty {
+                if entries.isEmpty {
                     ContentUnavailableView(
-                        "还没有下载文件",
-                        systemImage: "folder",
+                        "还没有下载的漫画",
+                        systemImage: "books.vertical",
                         description: Text("在“下载”页完成 ZIP / PDF 后会出现在这里")
                     )
-                } else if visibleFiles.isEmpty {
+                } else if visibleEntries.isEmpty {
                     ContentUnavailableView(
-                        "没有匹配的文件",
+                        "没有匹配的漫画",
                         systemImage: "magnifyingglass",
                         description: Text("换个关键词试试")
                     )
                 } else {
-                    List {
-                        ForEach(visibleFiles) { file in
-                            row(file)
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 16) {
+                            ForEach(visibleEntries) { entry in
+                                mangaCard(entry)
+                            }
                         }
-                        .onDelete(perform: delete)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 8)
                     }
-                    .listStyle(.insetGrouped)
                     .floatingTabBarContentInset()
                 }
             }
             .background(AppBackground())
-            .navigationTitle("文件")
+            .navigationTitle("漫画库")
             .navigationBarTitleDisplayMode(.inline)
             .seamlessNavigationBar()
             .searchable(
                 text: $searchText,
                 placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "搜索文件"
+                prompt: "搜索漫画"
             )
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Toggle("隐藏 ZIP 文件", isOn: $hideZIP)
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                    }
-                }
-
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         load()
@@ -98,11 +90,30 @@ struct FilesView: View {
                     }
                 }
             }
-            .onChange(of: hideZIP) { _, _ in
-                load()
-            }
             .sheet(item: $preview) { item in
                 PDFPreviewView(url: item.url)
+            }
+            .sheet(item: $zipSheet) { entry in
+                LocalZipSheet(entry: entry) { deleted in
+                    delete(deleted)
+                }
+            }
+            .alert(
+                "删除这部漫画？",
+                isPresented: Binding(
+                    get: { pendingDelete != nil },
+                    set: { if !$0 { pendingDelete = nil } }
+                ),
+                presenting: pendingDelete
+            ) { entry in
+                Button("取消", role: .cancel) {
+                    pendingDelete = nil
+                }
+                Button("删除", role: .destructive) {
+                    delete(entry)
+                }
+            } message: { _ in
+                Text("会同时删除这部作品的 ZIP 和 PDF 文件，且无法恢复。")
             }
             .onAppear(perform: load)
             .onReceive(
@@ -113,60 +124,173 @@ struct FilesView: View {
         }
     }
 
-    private func row(_ file: DownloadedFile) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: file.isPDF ? "doc.richtext.fill" : "doc.zipper")
-                .font(.title3)
-                .foregroundStyle(file.isPDF ? .red : .blue)
-                .frame(width: 34)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(file.name)
-                    .font(.subheadline)
-                    .lineLimit(2)
-                HStack(spacing: 8) {
-                    Text(ByteCountFormatter.string(
-                        fromByteCount: file.size, countStyle: .file
-                    ))
-                    Text(AppDateFormatting.date(file.date))
+    private func mangaCard(_ entry: LocalManga) -> some View {
+        LocalMangaCard(entry: entry)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                open(entry)
+            }
+            .contextMenu {
+                if let pdf = entry.pdfURL {
+                    Button {
+                        preview = PDFItem(url: pdf)
+                    } label: {
+                        Label("打开 PDF", systemImage: "doc.richtext")
+                    }
+                    ShareLink(item: pdf) {
+                        Label("分享 PDF", systemImage: "square.and.arrow.up")
+                    }
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 4)
-
-            if file.isPDF {
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            } else {
-                ShareLink(item: file.url) {
-                    Image(systemName: "square.and.arrow.up")
+                if let zip = entry.zipURL {
+                    if entry.pdfURL == nil {
+                        Button {
+                            zipSheet = entry
+                        } label: {
+                            Label("打开 ZIP", systemImage: "doc.zipper")
+                        }
+                    }
+                    ShareLink(item: zip) {
+                        Label("分享 ZIP", systemImage: "square.and.arrow.up")
+                    }
                 }
-                .buttonStyle(.borderless)
+                Button(role: .destructive) {
+                    pendingDelete = entry
+                } label: {
+                    Label("删除漫画", systemImage: "trash")
+                }
             }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if file.isPDF {
-                preview = PDFItem(url: file.url)
-            }
+    }
+
+    private func open(_ entry: LocalManga) {
+        if let pdf = entry.pdfURL {
+            preview = PDFItem(url: pdf)
+        } else if entry.zipURL != nil {
+            zipSheet = entry
         }
     }
 
     private func load() {
-        files = DownloadFolders.allFiles()
-            .map(DownloadedFile.init(url:))
-            .sorted { $0.date > $1.date }
+        entries = LocalLibrary.scan()
     }
 
-    private func delete(at offsets: IndexSet) {
-        let targets = visibleFiles
-        for index in offsets.sorted(by: >) where targets.indices.contains(index) {
-            try? FileManager.default.removeItem(at: targets[index].url)
+    private func delete(_ entry: LocalManga) {
+        if let pdf = entry.pdfURL {
+            try? FileManager.default.removeItem(at: pdf)
         }
+        if let zip = entry.zipURL {
+            try? FileManager.default.removeItem(at: zip)
+        }
+        pendingDelete = nil
         load()
+        NotificationCenter.default.post(name: .downloadsChanged, object: nil)
+    }
+}
+
+private struct LocalMangaCard: View {
+    let entry: LocalManga
+    @State private var image: UIImage?
+    @State private var pages: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(.low)
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "book.closed")
+                        .font(.title3)
+                        .foregroundStyle(Color.primary.opacity(0.18))
+                }
+            }
+            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+
+            Text(entry.title)
+                .font(.subheadline)
+                .foregroundStyle(Color.primary.opacity(0.92))
+                .lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.leading)
+
+            HStack(spacing: 4) {
+                if let pages {
+                    Text("\(pages)P")
+                }
+                Text(LocalLibraryDateFormat.string(from: entry.date))
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .task(id: entry.id) {
+            let info = await LocalLibraryCache.shared.info(for: entry)
+            guard !Task.isCancelled else { return }
+            image = info.cover
+            pages = info.pages
+        }
+    }
+}
+
+private struct LocalZipSheet: View {
+    let entry: LocalManga
+    let onDelete: (LocalManga) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Image(systemName: "doc.zipper")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.blue)
+                Text(entry.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                Text("这是只下载了 ZIP 的漫画，还没有生成 PDF。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
+                if let zip = entry.zipURL {
+                    ShareLink(item: zip) {
+                        Label("分享 / 存储 ZIP", systemImage: "square.and.arrow.up")
+                            .font(.subheadline.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.mint)
+                    .foregroundStyle(.black)
+                    .padding(.top, 4)
+                }
+
+                Button(role: .destructive) {
+                    onDelete(entry)
+                    dismiss()
+                } label: {
+                    Label("删除这部漫画", systemImage: "trash")
+                }
+                .padding(.top, 6)
+
+                Spacer()
+            }
+            .padding(24)
+            .navigationTitle("ZIP 漫画")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
     }
 }
 
