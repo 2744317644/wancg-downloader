@@ -1,4 +1,4 @@
-import PDFKit
+﻿import PDFKit
 import SwiftUI
 
 extension Notification.Name {
@@ -361,6 +361,10 @@ struct PDFPreviewView: View {
     @State private var isEditing = false
     @State private var selectedPages: Set<Int> = []
     @State private var showDeleteConfirmation = false
+    /// Single tap on a PDF page toggles immersive full-screen chrome, matching
+    /// the online reader.
+    @State private var chromeHidden = false
+
     init(url: URL, onClose: @escaping () -> Void) {
         self.url = url
         self.onClose = onClose
@@ -368,7 +372,7 @@ struct PDFPreviewView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        ZStack(alignment: .top) {
             Group {
                 if let document = model.document {
                     PDFKitView(
@@ -376,69 +380,128 @@ struct PDFPreviewView: View {
                         currentPageIndex: $model.currentPageIndex,
                         isEditing: isEditing,
                         selectedPages: $selectedPages,
-                        onSwipeExit: onClose
+                        onSwipeExit: onClose,
+                        onToggleChrome: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                chromeHidden.toggle()
+                            }
+                        }
                     )
                     .id(model.pageCount)
-                    .ignoresSafeArea(edges: .bottom)
-                    .safeAreaInset(edge: .bottom) {
-                        if isEditing, model.pageCount > 0 {
-                            editBar
-                        }
-                    }
+                    .ignoresSafeArea()
                 } else {
                     ContentUnavailableView(
                         "无法打开 PDF",
                         systemImage: "doc.richtext",
                         description: Text("文件可能已损坏")
                     )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
                 }
             }
-            .navigationTitle(url.lastPathComponent)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(isEditing ? "完成编辑" : "编辑") {
-                        isEditing.toggle()
-                        if !isEditing {
-                            selectedPages.removeAll()
-                        }
-                    }
-                    .disabled(model.document == nil || model.pageCount == 0)
+            .overlay(alignment: .bottom) {
+                if isEditing, model.pageCount > 0 {
+                    editBar
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+            .animation(.easeInOut(duration: 0.2), value: isEditing)
 
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { onClose() }
+            pdfChrome()
+                .ignoresSafeArea(edges: .top)
+                .opacity(chromeHidden ? 0 : 1)
+                .allowsHitTesting(!chromeHidden)
+                .animation(.easeInOut(duration: 0.2), value: chromeHidden)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .statusBarHidden(true)
+        .preferredColorScheme(.dark)
+        .alert("删除选中的页？", isPresented: $showDeleteConfirmation) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) {
+                if model.deletePages(selectedPages) {
+                    selectedPages.removeAll()
+                    NotificationCenter.default.post(
+                        name: .downloadsChanged, object: nil
+                    )
                 }
             }
-            .alert("删除选中的页？", isPresented: $showDeleteConfirmation) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) {
-                    if model.deletePages(selectedPages) {
+        } message: {
+            Text(
+                "共 \(selectedPages.count) 页，此操作会直接覆盖保存当前 PDF。"
+            )
+        }
+        .alert(
+            "编辑失败",
+            isPresented: Binding(
+                get: { model.errorMessage != nil },
+                set: { if !$0 { model.errorMessage = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+    }
+
+    /// Floating chrome over the PDF, matching the online reader: close on the
+    /// left, page counter pill in the middle, edit key on the right.
+    private func pdfChrome() -> some View {
+        HStack(spacing: 10) {
+            Button {
+                onClose()
+            } label: {
+                pdfChromeCircle("xmark")
+            }
+            .buttonStyle(.plain)
+            .contentShape(Circle())
+            .accessibilityLabel("关闭阅读")
+
+            Spacer(minLength: 0)
+
+            if model.document != nil {
+                Text("\(model.currentPageIndex + 1) / \(model.pageCount)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .contentShape(Capsule())
+                    .glassEffect(.regular, in: Capsule())
+            }
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isEditing.toggle()
+                    if !isEditing {
                         selectedPages.removeAll()
-                        NotificationCenter.default.post(
-                            name: .downloadsChanged, object: nil
-                        )
+                        chromeHidden = false
                     }
                 }
-            } message: {
-                Text(
-                    "共 \(selectedPages.count) 页，此操作会直接覆盖保存当前 PDF。"
-                )
+            } label: {
+                pdfChromeCircle(isEditing ? "checkmark" : "pencil")
             }
-            .alert(
-                "编辑失败",
-                isPresented: Binding(
-                    get: { model.errorMessage != nil },
-                    set: { if !$0 { model.errorMessage = nil } }
-                )
-            ) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(model.errorMessage ?? "")
-            }
+            .buttonStyle(.plain)
+            .contentShape(Circle())
+            .disabled(model.document == nil || model.pageCount == 0)
+            .accessibilityLabel(isEditing ? "完成编辑" : "编辑")
         }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.top, 48)
+        .zIndex(2)
+    }
+
+    private func pdfChromeCircle(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .glassEffect(.regular, in: Circle())
     }
 
     private var editBar: some View {
@@ -449,7 +512,7 @@ struct PDFPreviewView: View {
                     : "已选 \(selectedPages.count) 页"
             )
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.white.opacity(0.8))
 
             Spacer(minLength: 4)
 
@@ -458,6 +521,7 @@ struct PDFPreviewView: View {
                     selectedPages.removeAll()
                 }
                 .font(.caption)
+                .foregroundStyle(.white)
             }
 
             Button(role: .destructive) {
@@ -470,7 +534,14 @@ struct PDFPreviewView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .background(
+            .ultraThinMaterial,
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(.white.opacity(0.12), lineWidth: 0.5)
+        )
     }
 }
 
@@ -480,6 +551,7 @@ private struct PDFKitView: UIViewRepresentable {
     let isEditing: Bool
     @Binding var selectedPages: Set<Int>
     let onSwipeExit: () -> Void
+    let onToggleChrome: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -490,7 +562,7 @@ private struct PDFKitView: UIViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
-        view.backgroundColor = UIColor(red: 0.04, green: 0.06, blue: 0.10, alpha: 1)
+        view.backgroundColor = .black
         // Remove the dark page-break gap between PDF pages. The generated
         // PDFs have edge-to-edge pages, so the gap was PDFKit's page-break
         // background, not part of the file.
@@ -597,8 +669,11 @@ private struct PDFKitView: UIViewRepresentable {
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
-            guard parent.isEditing,
-                  let view = pdfView,
+            guard parent.isEditing else {
+                parent.onToggleChrome()
+                return
+            }
+            guard let view = pdfView,
                   let document = view.document else {
                 return
             }
