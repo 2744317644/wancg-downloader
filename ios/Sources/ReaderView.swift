@@ -281,8 +281,8 @@ struct ReaderView: View {
         .background(Color.black.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.black, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .seamlessNavigationBar()
+        .scrollEdgeEffectHidden(true, for: .top)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
