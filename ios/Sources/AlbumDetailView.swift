@@ -48,6 +48,8 @@ struct AlbumDetailView: View {
     @AppStorage("content.hideAI") private var hideAI = false
     @AppStorage("manga.languageFilter")
     private var languageFilter = MangaLanguageFilter.all.rawValue
+    @AppStorage(TagExclusionStore.storageKey) private var excludedTagsRaw = ""
+    @State private var tagIndexVersion = 0
     @StateObject private var model: AlbumDetailModel
 
     init(album: HomeAlbum) {
@@ -126,9 +128,13 @@ struct AlbumDetailView: View {
         .task {
             await model.load()
             history.record(album: album, preview: model.preview)
+            await refreshExcludedTagCoverage()
         }
         .task {
             await loadBackdrop()
+        }
+        .onChange(of: excludedTagsRaw) { _, _ in
+            Task { await refreshExcludedTagCoverage() }
         }
         .alert("已经下载过", isPresented: $showAlreadyDownloaded) {
             Button("取消", role: .cancel) {}
@@ -488,14 +494,31 @@ struct AlbumDetailView: View {
         }
     }
 
+    private func refreshExcludedTagCoverage() async {
+        let excluded = TagExclusionStore.list(from: excludedTagsRaw)
+        guard !excluded.isEmpty, let preview = model.preview else {
+            tagIndexVersion += 1
+            return
+        }
+        let dates = preview.recommendations.compactMap { $0.date.isEmpty ? nil : $0.date }
+        await ExcludedTagIndex.shared.ensureCoverage(
+            tags: excluded,
+            through: dates.min() ?? ""
+        )
+        tagIndexVersion += 1
+    }
+
     @ViewBuilder
     private var recommendationsSection: some View {
+        let _ = tagIndexVersion
         let language = MangaLanguageFilter(rawValue: languageFilter) ?? .all
+        let excluded = TagExclusionStore.list(from: excludedTagsRaw)
         let items = (model.preview?.recommendations ?? [])
             .filter {
                 $0.aid != album.aid
                     && (!hideAI || !$0.isAI)
                     && $0.matches(language: language)
+                    && !ExcludedTagIndex.shared.isExcluded(album: $0, tags: excluded)
             }
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {

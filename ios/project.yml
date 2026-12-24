@@ -28,7 +28,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: wnacg
-        CFBundleShortVersionString: "1.28.2"
+        CFBundleShortVersionString: "1.28.10"
         CFBundleVersion: "280"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
@@ -53,8 +53,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wancg.downloader
-        MARKETING_VERSION: "1.28.9"
-        CURRENT_PROJECT_VERSION: "287"
+        MARKETING_VERSION: "1.28.10"
+        CURRENT_PROJECT_VERSION: "288"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: NO
@@ -96,7 +96,7 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: wnacg 下载
-        CFBundleShortVersionString: "1.28.2"
+        CFBundleShortVersionString: "1.28.10"
         CFBundleVersion: "280"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
