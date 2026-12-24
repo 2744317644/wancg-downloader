@@ -383,7 +383,6 @@ struct HomeView: View {
                         if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             filterRow
                         }
-                        categoryChips
                         ForEach(displaySections) { section in
                             sectionView(section)
                         }
@@ -633,51 +632,6 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(hideAI ? .isSelected : [])
-    }
-
-    private var categoryChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                NavigationLink {
-                    CategoryView(
-                        title: "全部作品",
-                        startURL: URL(string: "https://www.wnacg.com/albums.html")!
-                    )
-                } label: {
-                    chip("全部")
-                }
-                .buttonStyle(.plain)
-
-                ForEach(displaySections) { section in
-                    if let moreURL = section.moreURL {
-                        NavigationLink {
-                            CategoryView(
-                                title: section.title,
-                                startURL: moreURL
-                            )
-                        } label: {
-                            chip(section.title)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func chip(_ title: String) -> some View {
-        Text(title)
-            .font(.caption)
-            .foregroundStyle(Color.primary.opacity(0.9))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(
-                Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
     }
 
     private func sectionView(_ section: HomeSection) -> some View {
