@@ -46,6 +46,8 @@ struct AlbumDetailView: View {
     @State private var tagsExpanded = false
     @State private var backdropImage: UIImage?
     @AppStorage("content.hideAI") private var hideAI = false
+    @AppStorage("manga.languageFilter")
+    private var languageFilter = MangaLanguageFilter.all.rawValue
     @StateObject private var model: AlbumDetailModel
 
     init(album: HomeAlbum) {
@@ -488,8 +490,13 @@ struct AlbumDetailView: View {
 
     @ViewBuilder
     private var recommendationsSection: some View {
+        let language = MangaLanguageFilter(rawValue: languageFilter) ?? .all
         let items = (model.preview?.recommendations ?? [])
-            .filter { $0.aid != album.aid && (!hideAI || !$0.isAI) }
+            .filter {
+                $0.aid != album.aid
+                    && (!hideAI || !$0.isAI)
+                    && $0.matches(language: language)
+            }
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("看过这本的人也看了")

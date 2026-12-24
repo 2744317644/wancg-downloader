@@ -26,11 +26,7 @@ final class HomeFeedModel: ObservableObject {
                 URL(string: "https://www.wnacg.com/")!
             )
             guard current == generation else { return }
-            let parsed = await Task.detached(priority: .userInitiated) {
-                HomeParser.parse(html)
-            }.value
-            guard current == generation else { return }
-            sections = parsed
+            sections = HomeParser.parse(html)
             loaded = true
             if sections.isEmpty {
                 error = "首页没有解析到作品，可能站点结构变了"
@@ -217,23 +213,11 @@ final class CoverImageStore {
         for url: URL,
         in directory: URL
     ) -> UIImage? {
-        let fileURL = diskURL(for: url, in: directory)
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        let path = diskURL(for: url, in: directory).path
+        guard FileManager.default.fileExists(atPath: path) else {
             return nil
         }
-        guard let source = CGImageSourceCreateWithURL(
-            fileURL as CFURL, nil
-        ) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 360,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(
-            source, 0, options as CFDictionary
-        ) else { return nil }
-        return UIImage(cgImage: image, scale: 1, orientation: .up)
+        return UIImage(contentsOfFile: path)
     }
 
     nonisolated private static func prepareThumbnail(
@@ -267,9 +251,10 @@ struct HomeView: View {
     @State private var searchText = ""
     @State private var searchQuery = ""
     @State private var showSearch = false
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("content.hideAI") private var hideAI = false
-    @AppStorage(TagExclusionStore.storageKey) private var excludedTagsRaw = ""
-    @State private var tagIndexVersion = 0
+    @AppStorage("manga.languageFilter")
+    private var languageFilter = MangaLanguageFilter.all.rawValue
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 10),
@@ -311,7 +296,6 @@ struct HomeView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 28)
             }
-            .floatingTabBarContentInset()
             .background(background)
             .navigationTitle("发现")
             .navigationBarTitleDisplayMode(.inline)
@@ -329,7 +313,8 @@ struct HomeView: View {
                    let url = HomeParser.searchURL(searchQuery) {
                     CategoryView(
                         title: "搜索：\(searchQuery)",
-                        startURL: url
+                        startURL: url,
+                        appliesLanguageFilter: false
                     )
                 }
             }
@@ -348,28 +333,8 @@ struct HomeView: View {
             }
             .task {
                 await model.load()
-                await refreshTagCoverage()
-            }
-            .onChange(of: excludedTagsRaw) { _, _ in
-                Task { await refreshTagCoverage() }
             }
         }
-    }
-
-    private func refreshTagCoverage() async {
-        let excluded = TagExclusionStore.list(from: excludedTagsRaw)
-        guard !excluded.isEmpty else {
-            tagIndexVersion += 1
-            return
-        }
-        let dates = model.sections
-            .flatMap(\.albums)
-            .compactMap { $0.date.isEmpty ? nil : $0.date }
-        await ExcludedTagIndex.shared.ensureCoverage(
-            tags: excluded,
-            through: dates.min() ?? ""
-        )
-        tagIndexVersion += 1
     }
 
     private func submitSearch() {
@@ -380,16 +345,11 @@ struct HomeView: View {
     }
 
     private var displaySections: [HomeSection] {
-        _ = tagIndexVersion
-        let excluded = TagExclusionStore.list(from: excludedTagsRaw)
-        guard hideAI || !excluded.isEmpty else { return model.sections }
+        let language = MangaLanguageFilter(rawValue: languageFilter) ?? .all
+        guard language != .all || hideAI else { return model.sections }
         return model.sections.compactMap { section in
-            let albums = section.albums.filter {
-                (!hideAI || !$0.isAI)
-                    && !ExcludedTagIndex.shared.isExcluded(
-                        album: $0,
-                        tags: excluded
-                    )
+            let albums = section.albums.filter { album in
+                album.matches(language: language) && (!hideAI || !album.isAI)
             }
             guard !albums.isEmpty else { return nil }
             return HomeSection(
@@ -441,8 +401,6 @@ struct HomeView: View {
             .overlay(
                 Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1)
             )
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
     }
 
     private func sectionView(_ section: HomeSection) -> some View {
@@ -460,7 +418,7 @@ struct HomeView: View {
                 Text(section.title)
                     .font(.headline)
                     .foregroundStyle(.primary)
-                Spacer(minLength: 8)
+                Spacer()
                 if let moreURL = section.moreURL {
                     NavigationLink {
                         CategoryView(
@@ -473,11 +431,8 @@ struct HomeView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 9, weight: .semibold))
                         }
-                        .font(.caption2.weight(.medium))
+                        .font(.caption2)
                         .foregroundStyle(.mint)
-                        .padding(.leading, 6)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -505,23 +460,14 @@ struct HomeView: View {
     }
 
     private var loadingView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("正在加载首页…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            // 骨架屏比居中菊花更稳：首屏布局不跳，图片回来时自然填充。
-            LazyVGrid(columns: columns, spacing: 14) {
-                ForEach(0..<9, id: \.self) { _ in
-                    AlbumSkeletonCard()
-                }
-            }
+        VStack(spacing: 10) {
+            ProgressView()
+            Text("正在加载首页…")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
-        .allowsHitTesting(false)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
     }
 
     private func errorView(_ message: String) -> some View {
@@ -553,6 +499,19 @@ struct HomeView: View {
     }
 
     private var background: some View {
-        AppBackground()
+        LinearGradient(
+            colors: colorScheme == .dark
+                ? [
+                    Color(red: 0.04, green: 0.06, blue: 0.10),
+                    Color(red: 0.02, green: 0.03, blue: 0.06),
+                ]
+                : [
+                    Color(uiColor: .systemBackground),
+                    Color(uiColor: .secondarySystemBackground),
+                ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .ignoresSafeArea()
     }
 }
