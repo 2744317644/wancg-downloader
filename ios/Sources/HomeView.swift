@@ -12,6 +12,7 @@ final class HomeFeedModel: ObservableObject {
     private var client: WnacgClient?
     private var loaded = false
     private var generation = 0
+    private var backfilling = false
 
     func load(force: Bool = false) async {
         if !force && (isLoading || loaded) { return }
@@ -41,6 +42,97 @@ final class HomeFeedModel: ObservableObject {
         }
         if current == generation {
             isLoading = false
+        }
+    }
+
+    /// When filters leave a home section with fewer cards than its original
+    /// size, borrow more albums from the section's "more" listing so each
+    /// category still fills a complete row.
+    func backfillVisibleAlbums(
+        language: MangaLanguageFilter,
+        hideAI: Bool,
+        excludedTags: [String]
+    ) async {
+        guard !backfilling, !sections.isEmpty else { return }
+        backfilling = true
+        defer { backfilling = false }
+
+        let excluded = TagExclusionStore.list(from: excludedTags.joined(separator: "\n"))
+        guard let client = try? WnacgClient() else { return }
+        var updated = sections
+        var changed = false
+
+        for index in updated.indices {
+            let section = updated[index]
+            let target = section.displayLimit
+            var albums = section.albums
+
+            func visibleCount() -> Int {
+                albums.filter { album in
+                    album.matches(language: language)
+                        && (!hideAI || !album.isAI)
+                        && !ExcludedTagIndex.shared.isExcluded(
+                            album: album,
+                            tags: excluded
+                        )
+                }.count
+            }
+
+            if !excluded.isEmpty, visibleCount() < target {
+                let oldest = albums
+                    .compactMap { $0.date.isEmpty ? nil : $0.date }
+                    .min() ?? ""
+                await ExcludedTagIndex.shared.ensureCoverage(
+                    tags: excluded,
+                    through: oldest
+                )
+            }
+            guard visibleCount() < target, let moreURL = section.moreURL else { continue }
+
+            var nextURL: URL? = moreURL
+            var attempts = 0
+            while visibleCount() < target, attempts < 2, let url = nextURL {
+                do {
+                    let html = try await client.fetchHTML(
+                        url,
+                        referer: HomeParser.baseURL
+                    )
+                    let parsed = await Task.detached(priority: .userInitiated) {
+                        HomeParser.parseCards(html)
+                    }.value
+                    let existing = Set(albums.map(\.aid))
+                    let additions = parsed.filter { !existing.contains($0.aid) }
+                    albums.append(contentsOf: additions)
+                    if !excluded.isEmpty {
+                        let oldest = albums
+                            .compactMap { $0.date.isEmpty ? nil : $0.date }
+                            .min() ?? ""
+                        await ExcludedTagIndex.shared.ensureCoverage(
+                            tags: excluded,
+                            through: oldest
+                        )
+                    }
+                    nextURL = HomeParser.nextPageURL(html, current: url)
+                    attempts += 1
+                    if additions.isEmpty { break }
+                    try? await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    break
+                }
+            }
+
+            if albums.count != section.albums.count {
+                updated[index] = HomeSection(
+                    title: section.title,
+                    albums: albums,
+                    moreURL: section.moreURL,
+                    displayLimit: section.displayLimit
+                )
+                changed = true
+            }
+        }
+        if changed {
+            sections = updated
         }
     }
 }
@@ -272,6 +364,7 @@ struct HomeView: View {
     private var languageFilter = MangaLanguageFilter.all.rawValue
     @AppStorage(TagExclusionStore.storageKey) private var excludedTagsRaw = ""
     @State private var tagIndexVersion = 0
+    @State private var showExcludeSheet = false
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 10),
@@ -287,6 +380,9 @@ struct HomeView: View {
                     } else if let error = model.error, model.sections.isEmpty {
                         errorView(error)
                     } else {
+                        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            filterRow
+                        }
                         categoryChips
                         ForEach(displaySections) { section in
                             sectionView(section)
@@ -301,7 +397,10 @@ struct HomeView: View {
                                     .lineLimit(2)
                                 Spacer(minLength: 0)
                                 Button("重试") {
-                                    Task { await model.load(force: true) }
+                                    Task {
+                                        await model.load(force: true)
+                                        await refreshHomeContent()
+                                    }
                                 }
                                 .font(.caption2)
                             }
@@ -339,7 +438,10 @@ struct HomeView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await model.load(force: true) }
+                        Task {
+                            await model.load(force: true)
+                            await refreshHomeContent()
+                        }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -348,15 +450,37 @@ struct HomeView: View {
             }
             .refreshable {
                 await model.load(force: true)
+                await refreshHomeContent()
             }
             .task {
                 await model.load()
-                await refreshTagCoverage()
+                await refreshHomeContent()
             }
             .onChange(of: excludedTagsRaw) { _, _ in
-                Task { await refreshTagCoverage() }
+                Task { await refreshHomeContent() }
+            }
+            .onChange(of: languageFilter) { _, _ in
+                Task { await refreshHomeContent() }
+            }
+            .onChange(of: hideAI) { _, _ in
+                Task { await refreshHomeContent() }
+            }
+            .sheet(isPresented: $showExcludeSheet) {
+                TagExclusionSheet(rawTags: $excludedTagsRaw)
             }
         }
+    }
+
+    private func refreshHomeContent() async {
+        await refreshTagCoverage()
+        let language = MangaLanguageFilter(rawValue: languageFilter) ?? .all
+        let excluded = TagExclusionStore.list(from: excludedTagsRaw)
+        await model.backfillVisibleAlbums(
+            language: language,
+            hideAI: hideAI,
+            excludedTags: excluded
+        )
+        tagIndexVersion += 1
     }
 
     private func refreshTagCoverage() async {
@@ -388,14 +512,14 @@ struct HomeView: View {
         let excluded = TagExclusionStore.list(from: excludedTagsRaw)
         guard language != .all || hideAI || !excluded.isEmpty else { return model.sections }
         return model.sections.compactMap { section in
-            let albums = section.albums.filter { album in
+            let albums = Array(section.albums.filter { album in
                 album.matches(language: language)
                     && (!hideAI || !album.isAI)
                     && !ExcludedTagIndex.shared.isExcluded(
                         album: album,
                         tags: excluded
                     )
-            }
+            }.prefix(section.displayLimit))
             guard !albums.isEmpty else { return nil }
             return HomeSection(
                 title: section.title,
@@ -403,6 +527,112 @@ struct HomeView: View {
                 moreURL: section.moreURL
             )
         }
+    }
+
+    // MARK: - Content filters
+
+    private var excludedTags: [String] {
+        TagExclusionStore.list(from: excludedTagsRaw)
+    }
+
+    private var selectedLanguage: MangaLanguageFilter {
+        MangaLanguageFilter(rawValue: languageFilter) ?? .all
+    }
+
+    private var filterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(MangaLanguageFilter.allCases) { filter in
+                    languagePill(filter)
+                }
+                aiPill
+                excludeTagsPill
+            }
+            .padding(.vertical, 2)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func languagePill(_ filter: MangaLanguageFilter) -> some View {
+        let selected = selectedLanguage == filter
+        return Button {
+            guard languageFilter != filter.rawValue else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            languageFilter = filter.rawValue
+        } label: {
+            HStack(spacing: 4) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                Text(filter.title)
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(selected ? Color.black : Color.primary.opacity(0.82))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .background(
+                selected ? Color.mint : Color.primary.opacity(0.06),
+                in: Capsule()
+            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var excludeTagsPill: some View {
+        let count = excludedTags.count
+        let active = count > 0
+        return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            showExcludeSheet = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: active ? "tag.slash.fill" : "tag.slash")
+                    .font(.system(size: 9, weight: .bold))
+                Text(active ? "排除 \(count)" : "排除标签")
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(active ? Color.black : Color.primary.opacity(0.82))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .background(
+                active ? Color.mint : Color.primary.opacity(0.06),
+                in: Capsule()
+            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityLabel(active ? "排除标签，已排除 \(count) 个" : "排除标签")
+    }
+
+    private var aiPill: some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            hideAI.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: hideAI ? "checkmark" : "sparkles")
+                    .font(.system(size: 9, weight: .bold))
+                Text("屏蔽 AI")
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(hideAI ? Color.black : Color.primary.opacity(0.82))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .background(
+                hideAI ? Color.mint : Color.primary.opacity(0.06),
+                in: Capsule()
+            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(hideAI ? .isSelected : [])
     }
 
     private var categoryChips: some View {

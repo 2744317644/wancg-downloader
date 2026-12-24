@@ -42,6 +42,19 @@ struct HomeSection: Identifiable {
     let title: String
     let albums: [HomeAlbum]
     let moreURL: URL?
+    let displayLimit: Int
+
+    init(
+        title: String,
+        albums: [HomeAlbum],
+        moreURL: URL?,
+        displayLimit: Int? = nil
+    ) {
+        self.title = title
+        self.albums = albums
+        self.moreURL = moreURL
+        self.displayLimit = displayLimit ?? albums.count
+    }
 }
 
 enum HomeParser {

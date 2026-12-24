@@ -356,15 +356,60 @@ struct AlbumDetailView: View {
         }
     }
 
+    private func isTagExcluded(_ tag: String) -> Bool {
+        TagExclusionStore.contains(tag, in: TagExclusionStore.list(from: excludedTagsRaw))
+    }
+
+    private func toggleTagExcluded(_ tag: String) {
+        var list = TagExclusionStore.list(from: excludedTagsRaw)
+        let key = TagExclusionStore.key(tag)
+        if let index = list.firstIndex(where: { TagExclusionStore.key($0) == key }) {
+            list.remove(at: index)
+        } else {
+            list.append(tag)
+        }
+        excludedTagsRaw = TagExclusionStore.serialize(list)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    @ViewBuilder
+    private func tagContextMenu(_ tag: String) -> some View {
+        if isTagExcluded(tag) {
+            Button {
+                toggleTagExcluded(tag)
+            } label: {
+                Label("取消屏蔽此标签", systemImage: "eye")
+            }
+        } else {
+            Button(role: .destructive) {
+                toggleTagExcluded(tag)
+            } label: {
+                Label("屏蔽此标签", systemImage: "eye.slash")
+            }
+        }
+    }
+
     private func tagChip(_ tag: String) -> some View {
-        Text(tag)
-            .font(.caption2)
-            .foregroundStyle(Color.primary.opacity(0.85))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Color.primary.opacity(0.06), in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+        let excluded = isTagExcluded(tag)
+        return HStack(spacing: 4) {
+            if excluded {
+                Image(systemName: "eye.slash")
+                    .font(.system(size: 9, weight: .bold))
+            }
+            Text(tag)
+                .strikethrough(excluded, color: .secondary)
+        }
+        .font(.caption2)
+        .foregroundStyle(excluded ? Color.secondary : Color.primary.opacity(0.85))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color.primary.opacity(excluded ? 0.03 : 0.06), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.secondary.opacity(excluded ? 0.35 : 0), lineWidth: 1)
+        )
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private var tagGrid: some View {
@@ -386,8 +431,14 @@ struct AlbumDetailView: View {
                             tagChip(tag)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            tagContextMenu(tag)
+                        }
                     } else {
                         tagChip(tag)
+                            .contextMenu {
+                                tagContextMenu(tag)
+                            }
                     }
                 }
             }
