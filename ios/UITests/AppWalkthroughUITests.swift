@@ -68,7 +68,7 @@ final class AppWalkthroughUITests: XCTestCase {
         }
 
         visitTab(app, label: "收藏", name: "favorites")
-        visitTab(app, label: "文件", name: "files")
+        visitTab(app, label: "漫画库", name: "library")
 
         visitTab(app, label: "设置", name: "settings")
         dump(app, "WALK: SETTINGS")
